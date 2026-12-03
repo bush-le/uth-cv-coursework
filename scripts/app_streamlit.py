@@ -193,11 +193,13 @@ def _render_scorecard_expander(metrics: Dict[str, Any]) -> None:
         m3_unseen = quad.get("M3", {}).get("unseen", {})
         m0_unseen = quad.get("M0", {}).get("unseen", {})
 
+        m3_chal_auc = float(m3_chal.get("roc_auc", m3_chal.get("auc", 0.0)))
+        m0_chal_auc = float(m0_chal.get("roc_auc", m0_chal.get("auc", 0.0)))
         c3, c4 = st.columns(2)
         c3.metric(
             "Challenge AUC (M3)",
-            f"{m3_chal.get('auc', 0.0):.4f}",
-            f"+{(m3_chal.get('auc', 0.0) - m0_chal.get('auc', 0.0)):.4f} vs M0",
+            f"{m3_chal_auc:.4f}",
+            f"+{(m3_chal_auc - m0_chal_auc):.4f} vs M0",
         )
         c4.metric(
             "Unseen RV5.1 Recall",
@@ -219,8 +221,8 @@ def _render_scorecard_expander(metrics: Dict[str, Any]) -> None:
             quad_rows.append(
                 {
                     "Model": label,
-                    "Master AUC": round(float(master.get("auc", 0.0)), 4),
-                    "Challenge AUC": round(float(chal.get("auc", 0.0)), 4),
+                    "Master AUC": round(float(master.get("roc_auc", master.get("auc", 0.0))), 4),
+                    "Challenge AUC": round(float(chal.get("roc_auc", chal.get("auc", 0.0))), 4),
                     "Challenge Recall": f"{float(chal.get('recall', 0.0)) * 100.0:.2f}%",
                     "Unseen RV5.1 Recall": f"{float(unseen.get('recall', 0.0)) * 100.0:.2f}%",
                 }
@@ -232,9 +234,9 @@ def _render_scorecard_expander(metrics: Dict[str, Any]) -> None:
             uni_rows = [
                 {
                     "Model": model_name,
-                    "AUC": row.get("AUC", row.get("auc", "")),
-                    "F1": row.get("F1", row.get("f1", "")),
-                    "Recall": row.get("Recall", row.get("recall", "")),
+                    "AUC": row.get("ROC-AUC (↑)", row.get("AUC", row.get("auc", ""))),
+                    "F1": row.get("F1-Score", row.get("F1", row.get("f1", ""))),
+                    "Recall": row.get("Fake Recall (↑)", row.get("Recall", row.get("recall", ""))),
                 }
                 for model_name, row in u_global.items()
             ]

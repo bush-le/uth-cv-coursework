@@ -1,0 +1,253 @@
+\chaptersec{Cơ chế sinh ảnh giả và Tiền kiểm Ablation}{CƠ CHẾ SINH ẢNH GIẢ VÀ NGHIÊN CỨU TIỀN KIỂM ABLATION}
+\label{sec:ch4}
+
+\subsection{Hình thức hóa quá trình khuếch tán tiềm ẩn và ba chế độ sinh ảnh}
+
+Cả hai động cơ sinh ảnh đều vận hành trong không gian tiềm ẩn nén bởi bộ mã hóa biến phân VAE ($\mathcal{E}: \mathbb{R}^{512\times 512\times 3} \to \mathbb{R}^{4\times 64\times 64}$, $\mathcal{D}: \mathbb{R}^{4\times 64\times 64} \to \mathbb{R}^{512\times 512\times 3}$) kết hợp bộ giải đa bước bậc hai \texttt{DPMSolverMultistepScheduler} (\texttt{dpmsolver++} 2M với lịch trình nhiễu \texttt{use\_karras\_sigmas=True})~\cite{lu2022dpmsolver} và điều hướng không phân loại (\emph{Classifier-Free Guidance} --- CFG)~\cite{ho2022cfg}:
+\begin{align}
+  q(z_t \mid z_0) &= \mathcal{N}\!\left(z_t;\, \sqrt{\bar{\alpha}_t}\,z_0,\; (1 - \bar{\alpha}_t)\mathbf{I}\right), \nonumber \\
+  \tilde{\epsilon}_\theta(z_t, t, c) &= \epsilon_\theta(z_t, t, \varnothing) + \gamma\Bigl(\epsilon_\theta(z_t, t, c) - \epsilon_\theta(z_t, t, \varnothing)\Bigr),
+  \label{eq:ldm_cfg}
+\end{align}
+trong đó $c$ là vector nhúng ngữ nghĩa từ CLIP ViT-L/14 (trần 77 tokens gồm 1 token bắt đầu, 75 payload tokens và 1 token kết thúc) và $\gamma$ là hệ số \texttt{guidance\_scale}. Ba chế độ sinh bổ trợ được triển khai như sau:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Text-to-Image (\texttt{sd\_text2img})}: Khởi tạo nhiễu Gaussian thuần $z_T \sim \mathcal{N}(0, \mathbf{I})$ không dùng ảnh tham chiếu (\texttt{source = null}; riêng nhánh SD 1.5 lưu \texttt{source\_real\_id} làm mẫu nhân khẩu học để khóa phân vùng, còn RV5.1 gán \texttt{source\_real\_id = null}), khử nhiễu toàn bộ 20 bước ($\gamma = 6{,}2$ với SD 1.5) hoặc 25 bước ($\gamma = 7{,}0$ với RV5.1).
+  \item \textbf{Image-to-Image (\texttt{sd\_img2img}, SDEdit~\cite{meng2022sdedit})}: Thu nhỏ ảnh thật $x_0$ từ $1024^2 \to 512^2$ bằng bộ lọc Lanczos-3 (giữ độ nét Laplacian $267{,}46$ và năng lượng biên Sobel $3.535{,}93$, cao hơn $126{,}6\%$ hay $2{,}27\times$ so với Bilinear chỉ đạt $118{,}03$ --- tức Bilinear suy giảm $55{,}9\%$), mã hóa $z_0 = \mathcal{E}(x_0)$ rồi bơm nhiễu tới bước khởi phát $t_{\text{start}} = \text{timesteps}[N - \lfloor s \cdot N \rfloor]$ trên lịch Karras phi tuyến:
+  \begin{equation}
+    z_{t_{\text{start}}} = \sqrt{\bar{\alpha}_{t_{\text{start}}}}\, z_0 + \sqrt{1 - \bar{\alpha}_{t_{\text{start}}}}\, \epsilon, \qquad \epsilon \sim \mathcal{N}(0, \mathbf{I}).
+    \label{eq:sdedit_init}
+  \end{equation}
+  Với SD 1.5 ở $s = 0{,}30$ ($6/20$ bước khử nhiễu, chỉ số lịch $20 - 6 = 14 \Rightarrow t_{\text{start}} = 69/1000$ trên Karras sigmas), hệ số giữ biên độ tín hiệu gốc đạt $\sqrt{\bar{\alpha}_{69}} = 96{,}48\%$ (DINOv2 Cosine $0{,}9802$, Face Box IoU $0{,}9943$; tự động hạ xuống $s \le 0{,}25$ cho trẻ em 0--6 tuổi hoặc người đeo kính); RV5.1 dùng $s = 0{,}55$ để tái tạo sâu kết cấu da.
+  \item \textbf{Facial Inpainting (\texttt{sd\_inpaint})}: Cả hai động cơ dùng \path{stable-diffusion-v1-5/stable-diffusion-inpainting} với UNet 9 kênh đầu vào ghép nối dọc trục kênh:
+  \begin{equation}
+    \mathbf{u}_t = \operatorname{concat}\!\Bigl(z_t,\; m_{\text{bin}}^{\downarrow},\; \mathcal{E}\bigl(x_0 \odot (1 - m_{\text{bin}})\bigr)\Bigr) \in \mathbb{R}^{9 \times 64 \times 64},
+    \label{eq:inpaint_9ch}
+  \end{equation}
+  trong đó $m_{\text{bin}} = \mathbb{1}[M_{\text{ellipse}} > 128]$ là mặt nạ nhị phân hóa chặt trước khi đưa vào UNet (nhằm tránh tạo vầng hào quang bất thường trong biểu diễn latent nền) và $m_{\text{bin}}^{\downarrow}$ là phiên bản lấy mẫu xuống $64 \times 64$. Sau khi giải mã $\hat{x} = \mathcal{D}(z_0)$, ảnh đầu ra được hòa trộn hậu kiểm theo Công thức~\eqref{eq:softmask_blend}.
+\end{enumerate}
+
+\subsection{Giải phẫu hình học mặt nạ Inpainting và đối chiếu hai động cơ}
+
+Kiểm toán chi tiết mã nguồn \texttt{generate\_dynamic\_face\_mask} trong \path{AUDIT_PREFLIGHT_INPAINT_QUALITY.md} trên các ảnh FFHQ $512\times512$ ($r_{\text{blur}} = 18$) ghi nhận đặc tính hình học của ba vùng mặt nạ xoay vòng ở SD 1.5 so với mặt nạ elip nhị phân cứng của RV5.1 (Hình~\ref{fig:mask_anatomy} và Bảng~\ref{tab:mask_geometry_audit}):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{\texttt{full}}: Mở rộng xuống dưới thêm $+0{,}18\cdot h_{\text{face}}$, bao phủ 44,1\%--53,3\% diện tích khung hình, ôm trọn cằm và đường viền hàm.
+  \item \textbf{\texttt{periocular}}: Dải dọc $y \in [y_{\min} + 0{,}15 h_{\text{face}},\, y_{\min} + 0{,}58 h_{\text{face}}]$ và ngang $1{,}10 w_{\text{face}}$, phủ 16,0\%--20,4\% khung hình; do biên dưới kết thúc tại $0{,}58 h_{\text{face}}$, đường bao đôi khi cắt ngang sống mũi tạo điểm thử thách cao cho detector.
+  \item \textbf{\texttt{lips}}: Trong đợt tiền kiểm (\texttt{AUDIT\_PREFLIGHT\_INPAINT\_QUALITY.md}), dải dọc ban đầu $[y_{\min} + 0{,}55 h_{\text{face}},\, \min(1{,}0, y_{\max} + 0{,}18 h_{\text{face}})]$ chạm mép đáy $y=511$ và phủ 63\% chiều cao mặt (17,2\%--18,1\% khung hình); sau kiểm toán, mã nguồn hiện hành trong \path{stable_diffusion_engine.py} đã thu hẹp vùng \texttt{lips} về $[y_{\min}+0{,}60h_{\text{face}},\, y_{\min}+0{,}88h_{\text{face}}]$ và bổ sung thêm vùng thứ tư \texttt{nose}.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Đo đạc hình học thực tế ba vùng mặt nạ của \texttt{generate\_dynamic\_face\_mask} trên mẫu FFHQ $512\times512$ (\texttt{AUDIT\_PREFLIGHT\_INPAINT\_QUALITY.md})}
+  \label{tab:mask_geometry_audit}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{@{}L{1.9cm} L{2.1cm} L{1.8cm} c L{3.3cm} Y@{}}
+    \toprule
+    \textbf{Ảnh nguồn} & \textbf{Nhân khẩu học} & \textbf{Vùng mask} & \textbf{Diện tích} & \textbf{Khung tọa độ $[y],[x]$} & \textbf{Hiện tượng biên quan sát} \\
+    \midrule
+    \texttt{ffhq\_00000} & 0--2 tuổi, nam & \texttt{full} & 45,6\% & $y=[98, 502], x=[64, 440]$ & Ôm trọn khuôn mặt tự nhiên \\
+    \texttt{ffhq\_00000} & 0--2 tuổi, nam & \texttt{periocular} & 16,5\% & $y=[150, 296], x=[65, 439]$ & Cắt ngang sống mũi giữa \\
+    \texttt{ffhq\_00000} & 0--2 tuổi, nam & \texttt{lips} & 17,8\% & $y=[286, 502], x=[115, 389]$ & Phủ cả cằm \& cổ dưới \\
+    \texttt{ffhq\_00001} & 30--39 tuổi, nữ & \texttt{full} & 47,4\% & $y=[103, 511], x=[60, 446]$ & Chạm biên đáy canvas \\
+    \texttt{ffhq\_00001} & 30--39 tuổi, nữ & \texttt{periocular} & 17,4\% & $y=[156, 306], x=[61, 445]$ & Cắt ngang sống mũi giữa \\
+    \texttt{ffhq\_00001} & 30--39 tuổi, nữ & \texttt{lips} & 18,1\% & $y=[297, 511], x=[113, 393]$ & Kẹp tại biên đáy ($y=511$) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Bảng~\ref{tab:dual_engine_comparison} đối chiếu toàn bộ cấu hình của hai động cơ, còn Hình~\ref{fig:prompt_quota} minh họa sự tiến hóa phân bổ ngân sách sinh ảnh và cấu trúc từ điển prompt.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Đối chiếu thông số kỹ thuật giữa Bộ A (SD 1.5 Base) và Bộ B (RealisticVision v5.1)}
+  \label{tab:dual_engine_comparison}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{2.7cm} Y Y@{}}
+    \toprule
+    \textbf{Tiêu chí kỹ thuật} & \textbf{Bộ A: SD v1.5 Base (\path{generate_deepfake_images.py})} & \textbf{Bộ B: RealisticVision v5.1 (\path{run_generation.py})} \\
+    \midrule
+    Checkpoint T2I \& I2I & \path{stable-diffusion-v1-5/stable-diffusion-v1-5} & \path{SG161222/Realistic_Vision_V5.1_noVAE} \\
+    Checkpoint Inpaint & \path{stable-diffusion-v1-5/stable-diffusion-inpainting} (UNet 9 kênh) & Dùng chung \path{stable-diffusion-v1-5/stable-diffusion-inpainting} (\texttt{INPAINT\_MODEL}) \\
+    Steps \& CFG Scale & \texttt{steps = 20} $\mid$ \texttt{guidance\_scale = 6.2} & \texttt{steps = 25} $\mid$ \texttt{guidance\_scale = 7.0} \\
+    Img2Img Strength & \texttt{0.30} ($\le 0{,}25$ với trẻ em 0--6 tuổi hoặc đeo kính) & \texttt{0.55} (biến đổi mạnh kết cấu da \& biểu cảm trên 2.000 mẫu) \\
+    Scheduler \& Seed & \texttt{DPMSolverMultistepScheduler} (\texttt{dpmsolver++}, Karras) $\bullet$ CRC32 \texttt{sample\_seed()} & \texttt{DPMSolverMultistepScheduler} (Karras) $\bullet$ Seed \texttt{42 + idx} \\
+    Mask Inpainting & \texttt{generate\_dynamic\_face\_mask}: Haar, xoay vòng 3 vùng, \texttt{blur\_radius=18} + alpha blend mềm & \texttt{create\_mask(512x512)}: Ellipse nhị phân cứng chia 50\% miệng (\texttt{mouth}) và 50\% mắt (\texttt{eyes}) \\
+    Chiến lược Prompt & \texttt{PromptGrammarEngine} (7 thành phần, $\le 45$ từ, $<70$ tokens trên trần 77) + Softmax Error-Steering (\texttt{floor=0.15}) & T2I: Lưới 5 chiều 2.000 tổ hợp (10 tuổi $\times$ 2 giới $\times$ 5 sắc tộc $\times$ 5 biểu cảm $\times$ 4 ánh sáng); I2I/Inpaint: cố định \\
+    Hệ quả thực nghiệm & Biên mềm Inpaint làm $M_0$ sụp đổ ($8{,}70\%$), thúc đẩy AL ($M_0 \to M_2^*$: $8{,}70\% \to 90{,}22\%$) & Kết cấu lỗ chân lông \& ánh sáng thực phơi bày điểm mù OOD của $M_2^*$ (lọt 2.119/6.000 @ 504\,px) trước khi $M_3$ khóa 93,51\% Unseen \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig10_mask_anatomy.jpg}
+  \caption{Giải phẫu mặt nạ Inpainting: SD 1.5 Soft-Mask (Haar + Blur 18\,px) vs RV5.1 Binary Ellipse}
+  \label{fig:mask_anatomy}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig13_prompt_quota_evolution.pdf}
+  \caption{Phân bổ ngân sách chế độ (gồm cả quota kế hoạch và số ảnh thực sinh tại Vòng 2) cùng cấu trúc ngữ pháp prompt}
+  \label{fig:prompt_quota}
+\end{figure}
+
+\FloatBarrier
+\begin{auditnote}[Làm rõ sai khác giữa Quota kế hoạch và Số ảnh thực sinh ở Active Learning Vòng 2]
+Trong nhật ký \path{experiments/logs/closed_loop_metrics.json}, bộ điều phối \texttt{AdaptiveBudgetController} phân bổ hạn mức kế hoạch (\texttt{mode\_quotas}) cho Vòng 2 là \textbf{928 \texttt{sd\_inpaint} (48,84\%)}, \textbf{533 \texttt{sd\_img2img} (28,05\%)} và \textbf{439 \texttt{sd\_text2img} (23,11\%)} (tổng 1.900). Khi thực thi sinh hàng loạt theo tồn kho ảnh nguồn thực tế (\path{data/active_learning/round_2/candidates_raw.jsonl} và \path{full_portfolio_extended_audit.json}), số lượng ảnh thô thực sinh ghi nhận là \textbf{897 \texttt{sd\_inpaint} (47,21\%)}, \textbf{540 \texttt{sd\_img2img} (28,42\%)} và \textbf{463 \texttt{sd\_text2img} (24,37\%)} (vẫn tổng 1.900 ảnh). Cả hai cặp số liệu được trình bày song song trên Hình~\ref{fig:prompt_quota}a.
+\end{auditnote}
+
+\subsection{Giải phẫu Prompt nguyên văn từ Manifest và Negative Prompt}
+
+Các ví dụ trích xuất trực tiếp từ manifest dưới đây minh họa cách hai động cơ giữ câu lệnh ngắn gọn ($\le 45$ từ, trung bình 58,0 tokens trên trần 75 payload tokens của CLIP ViT-L/14):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Text2Img --- SD 1.5} (\texttt{fake\_ffhq\_00003\_1.png}, Seed \texttt{1966126620}): ``\emph{head and shoulders portrait, centered, direct eye contact, baby girl, toddler portrait, delicate soft skin, gentle baby features, soft studio key light, diffuse beauty dish fill, subtle catchlights, medium format Hasselblad portrait, natural skin pores, realistic micro-contrast, candid sideways glance, subtle head tilt, spontaneous capture}''.
+  \item \textbf{Text2Img --- RV5.1} (\texttt{0\_text2img.png}, Seed \texttt{42}): ``\emph{RAW photo, a close-up portrait of a 32-year-old South Asian woman, subtle warm smile, neutral grey studio backdrop, soft rim lighting with subtle shadows, detailed skin texture, visible pores, 8k uhd, dslr, high quality}''.
+  \item \textbf{Img2Img --- SD 1.5} (\texttt{fake\_ffhq\_00000\_0.png}): ``\emph{high resolution portrait, natural skin texture, realistic illumination, baby boy, toddler portrait, delicate soft skin, gentle baby features, shot on 85mm f/1.4 prime lens, creamy bokeh, sharp eye focus, diffuse window light, soft gradient shadows, gentle ambient illumination}''.
+  \item \textbf{Inpainting --- SD 1.5} (\texttt{fake\_ffhq\_00002\_0.png}): ``\emph{seamless natural facial features, authentic skin texture, woman face, feminine features, adult portrait, natural skin, subtle warm smile, natural laughing eyes, relaxed facial muscles, cozy candlelit warm glow, low-key illumination, deep soft shadows}''.
+  \item \textbf{Negative Prompt Bộ A (\texttt{CALIBRATED\_NEGATIVE\_PROMPT}, 42 tokens)}: {\raggedright\texttt{blurry, distorted face, bad anatomy, deformed eyes, extra fingers, cartoon, 3d render, doll, oversaturated, plastic skin, mutation, cropped forehead, unitooth, out of frame}.\par}
+  \item \textbf{Negative Prompt Bộ B (RV5.1)}: {\raggedright\texttt{deformed, bad eyes, bad anatomy, bad hands, poorly drawn face, mutation, mutated, ugly, disgusting, cartoon, 3d, anime, airbrushed, oversaturated, blurry, low quality, watermark, text, signature}.\par}
+\end{itemize}
+
+\FloatBarrier
+\subsection{Nghiên cứu tiền kiểm siêu tham số cho ba chế độ sinh ảnh}
+
+Trước khi đưa vào sinh dữ liệu hàng loạt trên GPU, nhóm thực hiện kiểm định tiền kiểm trên \texttt{sd\_text2img} (\path{audit_metrics.json}), \texttt{sd\_img2img} (\path{AUDIT_PREFLIGHT_IMG2IMG_QUALITY.md}) và \texttt{sd\_inpaint}. Trên bộ 12 seed phân tầng của \path{audit_metrics.json} (Hình~\ref{fig:text2img_ablation} và Hình~\ref{fig:preflight_curves}):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Độ ổn định bố cục (Framing)}: Trên 12 seed chạy với \texttt{calibrated\_current}, \textbf{33,3\% (4/12 seed: 101, 404, 606, 707)} bị cắt đỉnh trán (biên trên cách mép ảnh chỉ 2,73\%--3,91\%) và tỷ lệ chiếm khung dao động từ \textbf{5,3\% đến 66,0\%}; về quang học mắt, \textbf{41,7\%} tổng số mẫu (5/12, hay \textbf{62,5\%} trên 8 mẫu dò được mặt) có phản quang giác mạc (\emph{catchlights}), còn chênh lệch diện tích hai mống mắt đạt $1{,}15 \pm 0{,}24\times$ trên 12 seed ($1{,}23 \pm 0{,}26\times$ trên 8 mẫu dò được mặt; $1{,}46 \pm 0{,}15\times$ trên 4 mẫu có sai lệch $>1{,}0$).
+  \item \textbf{Lựa chọn bộ giải (Bảng~\ref{tab:solver_ablation})}: \texttt{DPM-Solver++ (Karras)} ở mốc \textbf{20 bước} đạt PSNR \textbf{30,58 dB} (MAE 3,57) trong 5,52 giây/ảnh trên RTX 3050, vượt xa \texttt{PNDM} 28 bước (20,50 dB trong 7,80 giây/ảnh), rút ngắn \textbf{29,2\%} thời gian thực thi (tiết kiệm $\sim 3{,}8$ giờ GPU trên lô 6.000 ảnh).
+  \item \textbf{Lựa chọn $\gamma$, Negative Prompt và Strength (Bảng~\ref{tab:cfg_neg_ablation}--\ref{tab:img2img_strength_sweep})}: Mốc $\gamma = 6{,}2$ giữ cháy sáng ở \textbf{0,0582\%} (bằng $1/5$ mức 0,2741\% ở $\gamma=12{,}0$); bổ sung từ khóa framing và răng giúp \texttt{calibrated\_plus\_framing\_dental} nâng Laplacian Variance lên \textbf{490,24} và giảm cắt tối xuống \textbf{3,06\%}; còn $s = 0{,}30$ trên Img2Img nằm đúng vùng cân bằng vàng giữ DINOv2 Cosine $0{,}9802$.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig11_text2img_ablation_audit.jpg}
+  \caption{Tiền kiểm trực quan Text2Img (SD 1.5): so sánh Negative Prompt, Guidance Scale ($\gamma$), bộ giải và bố cục khung mặt}
+  \label{fig:text2img_ablation}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig12_preflight_ablation_curves.pdf}
+  \caption{Đường cong tiền kiểm định lượng: (a) hội tụ PSNR theo thời gian của DPM-Solver++ vs PNDM; (b) đánh đổi bảo toàn danh tính theo Img2Img Strength ($s$)}
+  \label{fig:preflight_curves}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption[So sánh tốc độ và độ hội tụ PSNR giữa DPM-Solver++ và PNDM]{So sánh tốc độ và độ hội tụ PSNR giữa \texttt{DPM-Solver++ (Karras)} và \texttt{PNDM} (\texttt{audit\_metrics.json})}
+  \label{tab:solver_ablation}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{4.2cm} c c c c Y@{}}
+    \toprule
+    \textbf{Bộ giải (Scheduler)} & \textbf{Bước} & \textbf{Thời gian (s/ảnh)} & \textbf{MAE ($\downarrow$)} & \textbf{PSNR ($\uparrow$ dB)} & \textbf{Nhận xét kỹ thuật} \\
+    \midrule
+    \texttt{DPM-Solver++ (Karras)} & 10 & 2,86 & 15,23 & 19,86 & Chưa hội tụ hoàn toàn \\
+    \texttt{DPM-Solver++ (Karras)} & 15 & 4,16 & 3,84 & 29,95 & Hội tụ nhanh \\
+    \rowcolor{uthrow}\textbf{\texttt{DPM-Solver++ (Karras)}} & \textbf{20 (Chọn)} & \textbf{5,52} & \textbf{3,57} & \textbf{30,58} & \textbf{Vượt ngưỡng 30 dB, nhanh hơn 29,2\% so với PNDM-28} \\
+    \texttt{DPM-Solver++ (Karras)} & 25 & 6,73 & 2,01 & 37,48 & Dùng cho RV5.1 để tăng chi tiết da \\
+    \texttt{DPM-Solver++ (Karras)} & 30 & 8,03 & 0,93 & 41,70 & Mốc tham chiếu tiệm cận \\
+    \midrule
+    \texttt{PNDM} & 20 & 5,73 & 13,23 & 20,25 & Chất lượng hội tụ thấp \\
+    \texttt{PNDM} & 28 & 7,80 & 13,21 & 20,50 & Chậm hơn 41\% so với DPM++ 20 bước \\
+    \texttt{PNDM} & 40 & 10,91 & 11,52 & 20,86 & Chậm gấp đôi, PSNR vẫn dưới 21 dB \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Quét ngưỡng Guidance Scale và Ablation Negative Prompt]{Quét ngưỡng Guidance Scale ($\gamma$) và Ablation Negative Prompt trên \texttt{sd\_text2img} (\texttt{audit\_metrics.json})}
+  \label{tab:cfg_neg_ablation}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{@{}L{4.9cm} c c c c Y@{}}
+    \toprule
+    \textbf{Cấu hình thử nghiệm} & \textbf{LapVar} & \textbf{HF Ratio} & \textbf{Highlight Clip} & \textbf{Shadow Crush} & \textbf{Đánh giá từ thực nghiệm} \\
+    \midrule
+    CFG $\gamma = 4{,}5$ & 463,40 & 0,5719 & 0,0005\% & 3,35\% & Tự nhiên nhưng bám prompt yếu \\
+    \rowcolor{uthrow}\textbf{CFG $\gamma = 6{,}2$ (Chọn)} & \textbf{438,61} & \textbf{0,5591} & \textbf{0,0582\%} & \textbf{4,24\%} & \textbf{Cân bằng bám ngữ nghĩa và dải sáng} \\
+    CFG $\gamma = 7{,}5$ & 423,36 & 0,5489 & 0,1091\% & 4,55\% & Cháy sáng tăng gần gấp đôi \\
+    CFG $\gamma = 12{,}0$ & 396,85 & 0,5380 & 0,2741\% & 5,29\% & Cháy sáng gắt, mất cân bằng tông da \\
+    \midrule
+    Neg: \texttt{none} & 371,81 & 0,5766 & 0,0006\% & 5,69\% & Cắt đỉnh trán ở Seed 42 (\path{top_margin}=3,12\%), tối vùng bóng \\
+    Neg: \texttt{calibrated\_current} & 438,61 & 0,5591 & 0,0582\% & 4,24\% & Giữ vi kết cấu da tốt; 4/12 seed còn thiếu neo chống cắt trán \\
+    \rowcolor{uthrow}\textbf{Neg: \texttt{calibrated\_plus\_...}} & \textbf{490,24} & \textbf{0,5811} & \textbf{0,0001\%} & \textbf{3,06\%} & \textbf{Khắc phục cắt trán và lỗi răng, chi tiết cao nhất (\path{calibrated_plus_framing_dental})} \\
+    Neg: \texttt{over\_smoothed} & 590,55 & 0,5898 & 0,0027\% & 4,08\% & Nguy cơ tương phản cạnh gắt mất tự nhiên \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Khảo sát tham số Strength trên nhánh Img2Img]{Khảo sát ảnh hưởng của tham số Strength ($s$) đến bảo toàn danh tính trên \texttt{sd\_img2img} (\texttt{AUDIT\_PREFLIGHT\_IMG2IMG\_QUALITY.md})}
+  \label{tab:img2img_strength_sweep}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}c c c c c c c Y@{}}
+    \toprule
+    \textbf{Strength ($s$)} & \textbf{Bước khử nhiễu} & \textbf{DINOv2 Cos} & \textbf{SSIM} & \textbf{PSNR (dB)} & \textbf{Face IoU} & \textbf{MAE} & \textbf{Chế độ hành vi} \\
+    \midrule
+    0,10 & 2 ($t_{\text{start}}=2$) & 0,9912 & 0,8346 & 30,39 & 0,9886 & 5,33 & Rò rỉ ảnh gốc (thay đổi quá ít) \\
+    0,20 & 4 ($t_{\text{start}}=15$) & 0,9889 & 0,8175 & 29,55 & 0,9830 & 5,93 & Biến đổi rất nhẹ \\
+    \rowcolor{uthrow}\textbf{0,30 (Chọn)} & \textbf{6 ($t_{\text{start}}=69$)} & \textbf{0,9802} & \textbf{0,7814} & \textbf{27,85} & \textbf{0,9943} & \textbf{7,28} & \textbf{Goldilocks Zone: giữ ID + tạo vi vết khuếch tán} \\
+    0,45 & 9 ($t_{\text{start}}=285$) & 0,9510 & 0,6870 & 24,31 & 0,9943 & 11,01 & Cận ngưỡng trôi biến dạng \\
+    0,60 & 12 ($t_{\text{start}}=561$) & 0,7640 & 0,5345 & 19,45 & 0,9721 & 18,91 & Trôi danh tính rõ rệt \\
+    0,75 & 15 ($t_{\text{start}}=827$) & 0,6226 & 0,4391 & 15,80 & 0,8855 & 30,46 & Tái tạo danh tính khác hoàn toàn \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Kiểm toán dị tật hình thái trên 600 mẫu Block 1 và sửa lỗi Demographic Chimera}
+
+Trong đợt quét pháp y tự động trên 600 ảnh Block 1 (200 ảnh/chế độ, đối chuẩn với 50 ảnh FFHQ thật $512\times512$ tại \path{VISUAL_ANATOMICAL_ARTIFACT_AUDIT_REPORT.md}), nhóm định lượng năm nhóm khuyết tật chính (Bảng~\ref{tab:defect_600_scan}) và bảy chỉ số quang học -- sinh trắc học (Bảng~\ref{tab:optical_600_scan}):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Phổ khuyết tật theo chế độ}: \texttt{sd\_text2img} có tỷ lệ biến dạng giải phẫu cao nhất ($70{,}5\%$, bao gồm 38,5\% ca cười bị lỗi \emph{unitooth} và 15,5\% lệch tỷ lệ mống mắt $>2:1$) kèm phương sai Laplacian $1.113{,}80 \pm 410{,}2$ (gấp $8{,}7\times$ mức $128{,}39$ của FFHQ thật). Trong khi đó, \texttt{sd\_inpaint} ghi nhận $26{,}0\%$ ca có bước nhảy sắc sai/độ dốc dọc viền mặt nạ ($\operatorname{Seam Spike} = 33{,}45 \pm 14{,}2$, $\Delta E = 14{,}56 \pm 9{,}8$) và $29{,}0\%$ ca da má bị làm mịn.
+  \item \textbf{Phát hiện và sửa lỗi \emph{Demographic Chimera}}: Ở giai đoạn Block 1, bộ sinh prompt mắc hai lỗi nhân khẩu học tách biệt: (i) gán từ khóa khuôn mặt người lớn (\emph{man/woman face}) vào prompt trẻ em ở 12,5\%--24,0\% mẫu, và (ii) kiểm tra chuỗi con \texttt{'0-2' in age} khớp nhầm vào \texttt{'20-29'}, gán thẻ trẻ sơ sinh cho thanh niên. Cả hai lỗi đã được vá triệt để trong \path{src/models/diffusion/prompt_engine.py} và khóa chặt bằng 10 kiểm thử đơn vị (\path{tests/test_prompt_engine.py}) trước khi vận hành toàn bộ pipeline Active Learning.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tỷ lệ 5 nhóm khuyết tật hình thái trên đợt quét phân tầng 600 mẫu Block 1 (\texttt{VISUAL\_ANATOMICAL\_ARTIFACT\_AUDIT\_REPORT.md})}
+  \label{tab:defect_600_scan}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm} L{2.2cm} L{2.2cm} L{2.2cm} Y@{}}
+    \toprule
+    \textbf{Nhóm khuyết tật} & \textbf{\texttt{sd\_img2img} ($N=200$)} & \textbf{\texttt{sd\_inpaint} ($N=200$)} & \textbf{\texttt{sd\_text2img} ($N=200$)} & \textbf{Nguyên nhân gốc} \\
+    \midrule
+    1. Biến dạng giải phẫu & 48,0\% (96) & 43,5\% (87) & \textbf{70,5\%} (141) & Trôi hình học latent ở T2I; bất đối xứng mắt, răng liền khối \\
+    2. Đường ghép biên (\emph{Seam}) & 0,0\% & \textbf{26,0\%} (52) & 0,0\% & Lệch sắc độ cục bộ ($\Delta E > 18$) qua ranh giới mặt nạ \\
+    3. Da láng nhựa / sáp & 18,5\% (37) & \textbf{29,0\%} (58) & 5,5\% (11) & Khử nhiễu xóa lỗ chân lông; T2I bị gắt hạt ngược lại \\
+    4. Cắt khung / Zoom quá sát & 3,5\% (7) & 6,5\% (13) & 8,5\% (17) & Diện tích mặt chiếm $60\% - 64\%$ cắt trán hoặc cằm \\
+    5. Lai ghép tuổi (\emph{Chimera}) & 12,5\% (25) & 17,0\% (34) & \textbf{24,0\%} (48) & Lỗi chuỗi con ở \texttt{PromptGrammarEngine} (đã vá triệt để) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Đối chiếu 7 chỉ số quang học -- sinh trắc giữa FFHQ thật ($N=50$) và 3 chế độ sinh Block 1 ($N=200$/chế độ)}
+  \label{tab:optical_600_scan}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}Y c c c c@{}}
+    \toprule
+    \textbf{Chỉ số đo lường} & \textbf{FFHQ Thật ($N=50$)} & \textbf{\texttt{sd\_img2img}} & \textbf{\texttt{sd\_inpaint}} & \textbf{\texttt{sd\_text2img}} \\
+    \midrule
+    Laplacian Sharpness Var (raw) & $128{,}39 \pm 88{,}9$ & $355{,}05 \pm 112{,}4$ & $390{,}97 \pm 124{,}1$ & \textbf{$1.113{,}80 \pm 410{,}2$} \\
+    High-Freq FFT Ratio ($>W/8$) & $0{,}0020 \pm 0{,}001$ & $0{,}0059 \pm 0{,}002$ & $0{,}0048 \pm 0{,}002$ & \textbf{$0{,}0085 \pm 0{,}003$} \\
+    Cheek Texture Std Dev & $24{,}23 \pm 8{,}4$ & $26{,}88 \pm 7{,}9$ & $26{,}10 \pm 8{,}1$ & $36{,}77 \pm 11{,}2$ \\
+    Bilateral Mirror MSE ($\text{yaw}<10^\circ$) & $45{,}35 \pm 18{,}8$ & $44{,}25 \pm 12{,}1$ & $45{,}02 \pm 13{,}4$ & \textbf{$55{,}97 \pm 16{,}8$} \\
+    Eye Area Disparity Ratio & $1{,}45 \pm 0{,}6$ & $2{,}08 \pm 1{,}2$ & $1{,}47 \pm 0{,}7$ & $1{,}49 \pm 0{,}8$ \\
+    Inpainting Seam Spike Ratio & $0{,}0$ & $0{,}0$ & \textbf{$33{,}45 \pm 14{,}2$} & $0{,}0$ \\
+    Inpainting Border $\Delta E$ (CIELab) & $0{,}0$ & $0{,}0$ & \textbf{$14{,}56 \pm 9{,}8$} & $0{,}0$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier

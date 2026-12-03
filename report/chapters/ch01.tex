@@ -1,0 +1,138 @@
+\chaptersec{Tổng quan đề tài và kết quả chính}{TỔNG QUAN ĐỀ TÀI, ĐỊNH HƯỚNG DATASET-FIRST VÀ KẾT QUẢ CHÍNH}
+\label{sec:ch1}
+
+\subsection{Bối cảnh khoa học và động lực tiếp cận Dataset-First}
+
+Trong lĩnh vực Thị giác Máy tính và An toàn Thông tin sinh trắc học, sự xuất hiện của các mô hình khuếch tán tiềm ẩn (\emph{Latent Diffusion Models} --- LDM)~\cite{rombach2022ldm} đã tạo ra bước ngoặt mang tính cấu trúc đối với bài toán phát hiện giả mạo khuôn mặt (\emph{Deepfake Detection}). Các thế hệ Deepfake dựa trên mạng tự mã hóa (Autoencoder) hay mạng đối kháng sinh (GAN) đời đầu thường bộc lộ hai nhóm dấu vết vật lý rõ rệt: (i) ranh giới cắt ghép sắc cạnh kèm sai lệch phổ màu khi dán vùng mặt nguồn lên khung nền đích, và (ii) nhiễu lưới tuần hoàn (\emph{checkerboard artifacts}) sinh ra từ các tầng tích chập chuyển vị (\emph{transposed convolution}). Ngược lại, các hệ thống khuếch tán hiện đại tổng hợp trực tiếp trong không gian tiềm ẩn và kết hợp kỹ thuật hòa trộn mềm (\emph{Soft-Mask Feathering}), giúp triệt tiêu gần như hoàn toàn bước nhảy gradient dọc đường bao khuôn mặt đồng thời tái tạo vi cấu trúc lỗ chân lông và phản quang giác mạc đạt độ chân thực cao.
+
+Thực nghiệm đối chứng trong báo cáo cho thấy, khi chỉ áp dụng cách tiếp cận lấy mô hình làm trung tâm (\emph{Model-Centric}) --- huấn luyện bộ phân loại tuyến tính trên một tập dữ liệu tĩnh khởi đầu --- mô hình cơ sở $M_0$ đạt độ chính xác cao trên các ca giả dễ nhận diện nhưng lại \textbf{sụp đổ hoàn toàn (chỉ đạt $8{,}70\%$ Fake Recall, bỏ lọt $91{,}30\%$)} khi đối diện các mẫu Inpainting hòa trộn biên mềm trên tập Challenge Vault. Hơn nữa, ngay cả khi mô hình đã học tốt trên bộ sinh nội miền Stable Diffusion v1.5, việc chuyển sang một động cơ khuếch tán khác có phân phối vi kết cấu da chân thực hơn (RealisticVision v5.1) vẫn phơi bày tỷ lệ bỏ lọt lên tới \textbf{35,32\%} trên toàn kho 6.000 ảnh (\textbf{50,42\%} trên tập độc lập danh tính).
+
+Xuất phát từ thực tế đó, Đề tài 11 của Nhóm 4 được thiết kế theo triết lý \textbf{Dataset-First} (\emph{Lấy dữ liệu làm trung tâm}): sản phẩm trọng tâm của đồ án không phải là một mô hình hộp đen đơn lẻ, mà là \textbf{bộ dữ liệu khuôn mặt giả đa động cơ chuẩn hóa có truy xuất nguồn gốc toàn phần} (\emph{provenance-tracked}), đi kèm quy trình kiểm định chất lượng đa tầng và kho mẫu khó (\emph{Hard Samples}) được khai thác khách quan. Chuỗi huấn luyện và đánh giá năm thế hệ bộ dò ($M_0 \to M_1 \to M_2 \to M_2^* \to M_3$) đóng vai trò là cơ chế kiểm chứng tính hữu dụng thực chất của dữ liệu (\emph{Proof of Utility}).
+
+\subsection{Phát biểu bài toán hình thức}
+
+Cho kho ảnh chân dung thật nền tảng $\mathcal{X}_{\text{real}} = \{x_i^{(0)}\}_{i=1}^{N_{\text{real}}}$ với $N_{\text{real}} = 4.000$ cùng hàm gán phân vùng khóa danh tính $\pi: \mathcal{I}_{\text{real}} \to \{\text{train}, \text{val}, \text{test}\}$. Bài toán đặt ra gồm hai mục tiêu liên kết chặt chẽ:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Tổng hợp và sàng lọc dữ liệu đa động cơ}: Với mỗi ảnh thật nguồn và/hoặc ngữ cảnh mô tả $c$, xây dựng quy trình sinh ảnh giả $\mathcal{G}_e^{(m)}$ trên hai động cơ $e \in \{\text{SD1.5}, \text{RV5.1}\}$ và ba tác vụ $m \in \{\text{T2I}, \text{I2I}, \text{Inpaint}\}$, sau đó lọc qua cổng chất lượng $\mathcal{C}_{\text{gate}}$ để thu được tập dữ liệu giả sạch $\mathcal{X}_{\text{clean}}$ thỏa mãn đồng thời các ràng buộc về độ nét quang học, hình học khuôn mặt, vi kết cấu da, sắc sai $\Delta E$, tính khớp ngữ nghĩa CLIP và khử trùng lặp nhị phân/tri giác.
+  \item \textbf{Tối đa hóa tính hữu dụng dữ liệu dưới ràng buộc bảo toàn độ đặc hiệu}: Tìm tập dữ liệu huấn luyện tiến hóa $D_0 \subset D_1 \subset D_2 \to D_3$ (bằng khai thác mẫu khó đóng vòng và bổ sung đa động cơ sạch danh tính) sao cho bộ phát hiện $f_\theta$ tinh chỉnh từ không gian đặc trưng DINOv2 ViT-S/14 cực tiểu hóa tỷ lệ bỏ lọt trên cả mẫu khó nội miền ($\mathcal{V}_{\text{chal}}$) lẫn ngoài miền ($\mathcal{V}_{\text{unseen}}$), đồng thời duy trì độ đặc hiệu trên ảnh thật ($\text{Real Specificity} \ge 93\%$) và bảo đảm bất biến không rò rỉ danh tính:
+  \begin{multline}
+    \bigl\{\text{source\_real\_id}(x) : x \in D_k^{\text{train}}\bigr\} \;\cap\; \bigl\{\text{source\_real\_id}(x) : x \in \mathcal{V}_{\text{val}} \cup \mathcal{V}_{\text{test}}\bigr\} = \emptyset, \\
+    \forall k \in \{0,1,2,3\}.
+    \label{eq:zero_leak_invariant}
+  \end{multline}
+\end{enumerate}
+
+Toàn bộ số liệu, phương trình và kết quả kiểm thử trong báo cáo được trích xuất nhất quán từ mã nguồn \path{src/analysis/coursework_metrics.py}, nhật ký thực nghiệm \path{experiments/logs/}, các bảng tổng hợp \path{experiments/benchmarks/tables/}, \path{experiments/eda/tables/} và kho manifest \path{data/}.
+
+\subsection{Kiến trúc toàn trình 5 giai đoạn khép kín}
+
+Toàn bộ lộ trình tiến hóa qua 5 giai đoạn từ khâu chuẩn bị dữ liệu đa động cơ đến bước đánh giá mô hình cuối cùng được minh họa bằng sơ đồ kiến trúc vector trên Hình~\ref{fig:tikz_master_pipeline} và tóm tắt định lượng trong Bảng~\ref{tab:pipeline_5steps}.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.45cm and 0.28cm,
+    box/.style={rectangle, rounded corners=3pt, draw=uthnavy, fill=uthbg, thick, minimum height=1.25cm, text width=2.45cm, align=center, font=\scriptsize},
+    accent/.style={rectangle, rounded corners=3pt, draw=uthblue, fill=blue!5, thick, minimum height=1.25cm, text width=2.55cm, align=center, font=\scriptsize},
+    champ/.style={rectangle, rounded corners=3pt, draw=uthteal, fill=teal!7, very thick, minimum height=1.25cm, text width=2.60cm, align=center, font=\scriptsize},
+    arr/.style={-{Stealth[length=2.1mm]}, thick, color=uthnavy}
+  ]
+    \node[box] (real) {\textbf{1. Kho Ảnh Thật}\\4.000 ảnh (FFHQ + CelebA-HQ)\\\emph{Identity-Disjoint}\\2.813 / 598 / 589};
+    \node[accent, right=of real] (gen) {\textbf{2. Dual-Engine}\\SD 1.5 (6.545$\to$5.285)\\RV5.1 (6.000$\to$5.502)\\3-Tier CurationGate};
+    \node[box, right=of gen] (m0) {\textbf{3. Baseline $M_0$}\\Train trên $D_0$ (4.224)\\Lộ điểm mù Soft-Mask\\Challenge: 8,70\%};
+    \node[accent, right=of m0] (al) {\textbf{4. Active Learning}\\2 vòng đóng vòng\\610 Mẫu khó SD 1.5\\$M_2^*$: 90,22\% (AUC 0,9902)};
+    \node[champ, right=of al] (m3) {\textbf{5. $D_3$ \& Champion $M_3$}\\Cách ly 601 test + 578 val\\Warm-Start $M_2^*\to M_3$\\Unseen RV5.1: 93,51\%};
+
+    \draw[arr] (real) -- (gen);
+    \draw[arr] (gen) -- (m0);
+    \draw[arr] (m0) -- (al);
+    \draw[arr] (al) -- (m3);
+    \draw[arr, dashed, color=uthred] (al.south) -- ++(0,-0.48) -| node[pos=0.25, below, font=\scriptsize, color=uthred]{Phản hồi lỗi (\texttt{AdaptiveBudgetController} + \texttt{PromptGrammarEngine})} (gen.south);
+  \end{tikzpicture}%
+  }
+  \caption{Kiến trúc toàn trình 5 giai đoạn theo triết lý Dataset-First và Học chủ động đóng vòng của Đề tài 11}
+  \label{fig:tikz_master_pipeline}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tóm tắt 5 bước thực nghiệm khép kín từ dữ liệu gốc đến mô hình Champion \texorpdfstring{$M_3$}{M3}}
+  \label{tab:pipeline_5steps}
+  \renewcommand{\arraystretch}{1.20}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{1.5cm} L{3.6cm} Y L{2.8cm}@{}}
+    \toprule
+    \textbf{Giai đoạn} & \textbf{Thành phần chính} & \textbf{Mô tả kỹ thuật cốt lõi} & \textbf{Chỉ số nghiệm thu} \\
+    \midrule
+    Bước 1 & Dual-Engine \& CurationGate & 4.000 ảnh thật $\to$ 6.545 SD 1.5 thô (5.285 sạch) + 6.000 RV5.1 thô (5.502 sạch) qua lọc 3 tầng & 12.545 ảnh giả thô (10.787 sạch) \\
+    Bước 2 & Baseline $M_0$ & Huấn luyện Linear Probe $M_0$ trên $D_0$ (4.224 ảnh) $\to$ phát hiện điểm mù biên mềm Inpaint & 8,70\% Recall trên Challenge Vault \\
+    Bước 3 & Active Learning \& $M_2^*$ & 2 vòng AL (566 + 44 = 610 mẫu khó) $\to$ 518 vào $D_2$ Train + 92 vào Challenge Vault (184 ảnh) & 90,22\% (+81,52 pp, AUC 0,9902) \\
+    Bước 4 & OOD Profiling \& $D_3$ & $M_2^*$ chấm 6k RV5.1 (2.119 lọt @ 504\,px, chỉ quan sát) + cách ly 601 test \& 578 val độc lập ID & $D_3$: 5.626 ảnh cân bằng 1:1 \\
+    Bước 5 & Champion $M_3$ \& XAI & Warm-Start $M_2^* \to M_3$ (Block 11), kiểm định Quad-Vault, Universal 20.400 (@ 504\,px) \& XAI & 93,51\% Unseen RV5.1; 27,28\% Univ. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Các chỉ số nổi bật được nghiệm thu}
+
+Các cột mốc định lượng quan trọng nhất của đồ án được tổng hợp trong Bảng~\ref{tab:kpi_highlights} và trực quan hóa qua bốn thế hệ mô hình trên Hình~\ref{fig:golden_scorecard}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tổng hợp các chỉ số KPI trọng tâm của Đề tài 11}
+  \label{tab:kpi_highlights}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{4.2cm} L{2.4cm} Y@{}}
+    \toprule
+    \textbf{Hạng mục KPI} & \textbf{Giá trị} & \textbf{Ngữ cảnh và nguồn xác thực} \\
+    \midrule
+    Tổng dữ liệu sinh mới & \textbf{12.545 ảnh} & SD 1.5 (6.545 thô / 5.285 sạch) + RV5.1 (6.000 thô / 5.502 sạch) \\
+    Mẫu khó nội miền (SD 1.5) & \textbf{610 mẫu} & 518 Train ($D_2/D_3$) + 92 ghép thành 184 Challenge Vault (92 Fake + 92 Real) \\
+    Điểm mù OOD $M_2^*$ (RV5.1 6k) & \textbf{2.119 ca} & 35,32\% bỏ lọt @ 512$\to$504\,px (50,38\% / 3.023 @ 224\,px, chỉ quan sát) \\
+    Tăng Fake Recall $M_2^*$ & \textbf{+81,52 pp} & Cải thiện từ 8,70\% ($M_0$) lên 90,22\% ($M_2^*$) trên Challenge Vault \\
+    Fake Recall mô hình $M_3$ & \textbf{93,51\%} & Trên Unseen RV5.1 Vault (1.190 ảnh, ROC-AUC 0,9859); 95,00\% trên 6k RV5.1 \\
+    Universal Zero-Shot $M_3$ & \textbf{27,28\%} & Trên 20.400 ảnh @ 504\,px (ROC-AUC 0,6958, Real Specificity 93,57\%) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig01_golden_scorecard.pdf}
+  \caption{Tổng hợp hiệu năng bốn thế hệ mô hình ($M_0 \to M_1 \to M_2^* \to M_3$) trên 4 bài sát hạch thực nghiệm}
+  \label{fig:golden_scorecard}
+\end{figure}
+
+\begin{keyfinding}[Ý nghĩa thực chứng từ Hình~\ref{fig:golden_scorecard}]
+Mô hình cơ sở $M_0$ bỏ sót tới \textbf{91,30\%} ảnh giả trên Challenge Vault (chỉ bắt được 8/92 mẫu khó). Sau vòng học chủ động thứ nhất ($M_1$), tỷ lệ phát hiện đạt \textbf{94,57\%} (87/92); sang vòng hai ($M_2^*$), mô hình cân bằng Precision/Specificity ở \textbf{90,22\%} (83/92, ROC-AUC \textbf{0,9902}); và cuối cùng Champion $M_3$ đạt \textbf{93,51\%} trên tập ngoài miền Unseen RV5.1 đồng thời giữ vững \textbf{92,39\%} (85/92) trên Challenge Vault và dẫn đầu 8/8 họ công nghệ trong Universal Benchmark (thắng tuyệt đối 7/8 họ và đồng hạng nhất với $M_1$ ở DDIM đạt 38,33\%).
+\end{keyfinding}
+
+\subsection{Phạm vi nghiên cứu, ràng buộc kỹ thuật và quản trị đạo đức AI sinh trắc học}
+
+Nhằm bảo đảm tính tập trung khoa học và tuân thủ đạo đức dữ liệu sinh trắc học theo định hướng tại \path{docs/PURPOSE.md}, đề tài xác định rõ ranh giới thực hiện trong Bảng~\ref{tab:scope_ethics} và tuân thủ ba trụ cột quản trị đạo đức:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Chỉ sử dụng tập khuôn mặt học thuật công khai}: Mọi ảnh gốc đều đến từ FFHQ, CelebA-HQ và các tập chuẩn nghiên cứu công bố; tuyệt đối không thu thập hay hoán đổi khuôn mặt cá nhân thực ngoài đời.
+  \item \textbf{Truy xuất nguồn gốc đầy đủ (\emph{Provenance})}: Mọi ảnh tổng hợp đều gắn nhãn \texttt{label=1}, mã hạt giống \texttt{seed}, prompt và cấu hình sinh trong \texttt{ImageMetadata} nhằm phục vụ nghiên cứu phòng thủ, không lưu hành như ảnh thật.
+  \item \textbf{Kiểm soát rò rỉ và đánh giá trung thực}: Công bố đầy đủ cả điểm mạnh lẫn hạn chế (kể cả phân khúc video nén 256\,px của Universal Benchmark và trạng thái \texttt{not\_run} trên GPU của hàng đợi Kaggle 32 cấu hình).
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Phạm vi thực hiện (In-Scope / Out-of-Scope) và cam kết đạo đức AI của Đề tài 11}
+  \label{tab:scope_ethics}
+  \renewcommand{\arraystretch}{1.20}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}Y Y@{}}
+    \toprule
+    \textbf{Trong phạm vi thực hiện (In-Scope)} & \textbf{Ngoài phạm vi \& Đạo đức AI (Out-of-Scope)} \\
+    \midrule
+    Sinh ảnh chân dung khuôn mặt 2D với 3 chế độ (\texttt{Text2Img}, \texttt{Img2Img}, \texttt{Inpaint}) trên hai động cơ SD 1.5 và RV5.1. & Không tổng hợp hoặc kiểm định deepfake giọng nói, âm thanh hay luồng video thời gian thực. \\
+    Xây dựng bộ lọc chất lượng đa tầng (\texttt{CurationGate} + Extended Audit) và tách dữ liệu \texttt{identity-disjoint}. & Không huấn luyện lại mô hình Stable Diffusion từ đầu để tối ưu chi phí tính toán. \\
+    Khai thác mẫu khó qua \texttt{real\_manifold} và \texttt{CalibratedHardMiner}, kiểm chứng \emph{Proof of Utility} ($D_0 \to D_3$). & Không ghép mặt cá nhân thật ngoài các tập chuẩn công khai học thuật; không tối ưu triển khai trên thiết bị nhúng. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier

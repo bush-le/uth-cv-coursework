@@ -1835,7 +1835,7 @@
           <div class="callout-desc">
             1. <strong>Tầng 1 — Độ nét quang học (Laplacian Variance Calibrated):</strong> Tính biến sai toán tử Laplacian trên tensor <code>[0, 1]</code> nhân hệ số 1000 (<code>compute_laplacian_sharpness</code>); ngưỡng loại bỏ ảnh mờ được hiệu chỉnh động tại <strong>phân vị 5% (<code>q = 0.05</code>)</strong> của ảnh thật gốc (mặc định ≥ 1.25).<br>
             2. <strong>Tầng 2 — Hình học, Giải phẫu &amp; Extended Audit (<code>opencv_haar</code> + YuNet + Cheek FFT + CIELab + CLIP):</strong> Phát hiện khuôn mặt bằng <strong>YuNet / OpenCV Haar Cascade</strong> (loại bỏ ảnh không thấy mặt hoặc có ≥ 2 khuôn mặt, kiểm tra cặp mắt); kiểm tra tỷ lệ khung mặt, diện tích mặt chiếm <code>20%–65%</code> khung hình, không cắt cụt trán/cằm, không cháy sáng ROI mặt, kiểm tra lệch màu da <code>CIELab ΔE ≤ 18</code>, kết cấu má Cheek FFT, ranh giới Seam, và điểm ngữ nghĩa <code>CLIP</code>.<br>
-            3. <strong>Tầng 3 — Chống trùng lặp SHA-256 &amp; Perceptual dHash:</strong> Khử trùng lặp tệp bằng băm <strong>SHA-256</strong> (<code>file_sha256</code>) + perceptual dHash trong CurationGate (và khử trùng lặp ngữ nghĩa bằng khoảng cách Cosine DINOv2 <code>≥ 0.05</code> ở bước mining). Tổng cộng loại bỏ 1.260 ảnh lỗi trên SD 1.5: Block 1 giữ <strong>2.198/2.745</strong> (8007.29%); AL Vòng 1 giữ <strong>1.524/1.900</strong> (8021.05%); AL Vòng 2 giữ <strong>1.563/1.900</strong> (8226.32%) — tổng <strong>5.285/6.545 (8074.87%)</strong> đạt chuẩn (cộng thêm RV5.1 giữ <strong>5.502/6.000</strong>).
+            3. <strong>Tầng 3 — Chống trùng lặp SHA-256 &amp; Perceptual dHash:</strong> Khử trùng lặp tệp bằng băm <strong>SHA-256</strong> (<code>file_sha256</code>) + perceptual dHash trong CurationGate (và khử trùng lặp ngữ nghĩa bằng khoảng cách Cosine DINOv2 <code>≥ 0.05</code> ở bước mining). Tổng cộng loại bỏ 1.260 ảnh lỗi trên SD 1.5: Block 1 giữ <strong>2.198/2.745</strong> (80.07%); AL Vòng 1 giữ <strong>1.524/1.900</strong> (80.21%); AL Vòng 2 giữ <strong>1.563/1.900</strong> (82.26%) — tổng <strong>5.285/6.545 (80.75%)</strong> đạt chuẩn (cộng thêm RV5.1 giữ <strong>5.502/6.000</strong>).
           </div>
         </div>
 
@@ -1858,7 +1858,7 @@
                 <td>2.745</td>
                 <td>547</td>
                 <td><strong>2.198</strong></td>
-                <td>8007.29%</td>
+                <td>80.07%</td>
                 <td>1.411 Train + 199 Val + 588 Master Test</td>
               </tr>
               <tr>
@@ -1866,7 +1866,7 @@
                 <td>1.900</td>
                 <td>376</td>
                 <td><strong>1.524</strong></td>
-                <td>8021.05%</td>
+                <td>80.21%</td>
                 <td>Chấm bởi M₀ → lọc <strong>566</strong> mẫu khó (481 Train + 85 Test)</td>
               </tr>
               <tr>
@@ -1874,7 +1874,7 @@
                 <td>1.900</td>
                 <td>337</td>
                 <td><strong>1.563</strong></td>
-                <td>8226.32%</td>
+                <td>82.26%</td>
                 <td>Chấm bởi M₁ → lọc <strong>44</strong> mẫu khó (37 Train + 7 Test)</td>
               </tr>
               <tr class="highlight-champion">
@@ -1882,7 +1882,7 @@
                 <td><strong>6.545</strong></td>
                 <td><strong>1.260</strong></td>
                 <td><span class="badge-pill green">5.285 sạch</span></td>
-                <td><strong>8074.87%</strong></td>
+                <td><strong>80.75%</strong></td>
                 <td>Đóng gói hoàn chỉnh D₀ → D₁ → D₂ (610 Hard Samples)</td>
               </tr>
             </tbody>

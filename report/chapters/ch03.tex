@@ -1,0 +1,235 @@
+\chaptersec{Nguồn dữ liệu, Metadata và Tổ chức tập huấn luyện}{NGUỒN DỮ LIỆU, HỢP ĐỒNG METADATA VÀ TỔ CHỨC TẬP HUẤN LUYỆN}
+\label{sec:ch3}
+
+Từ kho nguồn gồm \textbf{4.000 ảnh chân dung thật} (2.000 ảnh FFHQ~\cite{karras2019ffhq} và 2.000 ảnh CelebA-HQ~\cite{karras2018celebahq}), hệ thống áp dụng quy tắc phân vùng độc lập danh tính theo tỷ lệ 70/15/15 thành \textbf{2.813 mẫu huấn luyện, 598 mẫu kiểm định và 589 mẫu kiểm thử} tại \path{data/partitions/}. Từ các ảnh nền này, quy trình Dual-Engine Diffusion sinh thêm tổng cộng \textbf{12.545 ảnh giả thô} trên cả ba chế độ \texttt{Text2Img}, \texttt{Img2Img} và \texttt{Facial Inpainting} (6.545 ảnh từ SD 1.5 và 6.000 ảnh từ RealisticVision v5.1).
+
+\subsection{Hợp đồng dữ liệu (\texorpdfstring{\texttt{ImageMetadata}}{ImageMetadata}) và quy tắc khóa danh tính}
+
+Mỗi bản ghi ảnh trong toàn bộ hệ thống tệp \texttt{.jsonl} tuân thủ chặt chẽ lược đồ cấu trúc \texttt{ImageMetadata} (\path{src/data/image_schema.py}, đặc tả tại \path{docs/coursework/TAXONOMY_AND_DATA_SPEC.md}) nhằm bảo đảm khả năng truy xuất nguồn gốc toàn phần (\emph{end-to-end provenance}). Ví dụ bản ghi JSON thực tế được trình bày ở Đoạn mã~\ref{lst:metadata_schema} và hợp đồng toàn bộ 13 trường dữ liệu được chuẩn hóa tại Bảng~\ref{tab:metadata_contract}.
+
+\needspace{16\baselineskip}
+\begin{lstlisting}[style=jsonstyle, caption={Lược đồ JSON chuẩn hóa \texttt{ImageMetadata} trích nguyên văn từ \texttt{hard\_samples.jsonl} (\texttt{src/data/image\_schema.py})}, label={lst:metadata_schema}]
+{
+  "image_id": "fake_ffhq_00000_q1_116",
+  "label": 1,
+  "manipulation_type": "sd_inpaint",
+  "prompt": "seamless natural facial features, authentic skin texture, baby boy, ...",
+  "source_real_id": "ffhq_00000",
+  "file_path": "data/active_learning/round_1/images/inpainting/fake_ffhq_00000_q1_116.png",
+  "bbox": null,
+  "is_hard_sample": true,
+  "baseline_score": 0.3976,
+  "data_source": "hard_sample",
+  "demographics": {"dataset": "ffhq", "age_group": "0-2", "gender": "male", "glasses": "None"},
+  "generation": {"model_id": "stable-diffusion-v1-5/stable-diffusion-inpainting", "steps": 20, "guidance_scale": 6.2, "seed": 3128680217, "inpaint_mask_target": "full"},
+  "scores": {"detector_p_fake": 0.39757269622144525, "calibrated_score": 0.39757269622144525}
+}
+\end{lstlisting}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Đặc tả hợp đồng cấu trúc 13 trường của \texttt{ImageMetadata}]{Đặc tả hợp đồng cấu trúc 13 trường của \texttt{ImageMetadata} (\texttt{src/data/image\_schema.py})}
+  \label{tab:metadata_contract}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm} L{2.5cm} Y@{}}
+    \toprule
+    \textbf{Tên trường} & \textbf{Kiểu / Miền giá trị} & \textbf{Bất biến và vai trò kỹ thuật} \\
+    \midrule
+    \texttt{image\_id} & \texttt{str} (duy nhất) & Khóa chính định danh ảnh trên toàn bộ manifest. \\
+    \texttt{label} & \texttt{int} $\in \{0, 1\}$ & Nhãn gốc: $0$ cho ảnh thật (Real), $1$ cho ảnh giả (Fake). \\
+    \texttt{data\_source} & \texttt{str} & \texttt{baseline} / \texttt{synthetic} / \texttt{hard\_sample} / \texttt{rv51\_6k}. \\
+    \texttt{manipulation\_type} & \texttt{str} & \texttt{real}, \texttt{sd\_text2img}, \texttt{sd\_img2img}, \texttt{sd\_inpaint}, \texttt{rv51\_*}. \\
+    \texttt{prompt} & \texttt{str | null} & Câu lệnh ngữ nghĩa sinh ảnh giả (\texttt{null} với ảnh thật). \\
+    \texttt{source\_real\_id} & \texttt{str | null} & Mã ảnh thật gốc (\texttt{null} với RV5.1 \texttt{rv51\_text2img}; SD 1.5 T2I giữ ID gốc để khóa phân vùng). \\
+    \texttt{file\_path} & \texttt{str} (tương đối) & Đường dẫn chuẩn hóa từ thư mục gốc repository (không hardcode). \\
+    \texttt{bbox} & \texttt{list[int] | null} & Tọa độ khung khuôn mặt $[x_1, y_1, x_2, y_2]$ từ bộ dò YuNet/Haar. \\
+    \texttt{is\_hard\_sample} & \texttt{bool} & Cờ đánh dấu mẫu khó được khai thác qua \texttt{CalibratedHardMiner}. \\
+    \texttt{baseline\_score} & \texttt{float} $\in [0,1]$ & Xác suất hiệu chuẩn $\hat{p}_T(x)$ do mô hình tiền nhiệm chấm. \\
+    \texttt{demographics} & \texttt{dict} & Nhóm tuổi (\texttt{0-2}..\texttt{70-120}), giới tính, phụ kiện kính, góc đầu. \\
+    \texttt{generation} & \texttt{dict} & \texttt{model\_id}, \texttt{steps}, \texttt{guidance\_scale}, \texttt{strength}, \texttt{seed} (CRC32). \\
+    \texttt{scores} & \texttt{dict} & Các điểm đo từ \texttt{ImageCurationGate} hoặc điểm khai thác \texttt{detector\_p\_fake} / \texttt{calibrated\_score}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Quy tắc \texttt{identity-disjoint} (\path{src/data/splits.py}) ánh xạ mỗi mã danh tính nguồn vào đúng một phân vùng cố định $\pi(\text{source\_real\_id}) \in \{\text{train}, \text{val}, \text{test}\}$. Luồng phân tách dữ liệu từ 4.000 ảnh thật sang các phiên bản $D_0 \to D_3$ và ba kho kiểm thử độc lập được minh họa trên Hình~\ref{fig:tikz_data_flow}, phân bổ nguồn dữ liệu ở Bảng~\ref{tab:data_sources} và chi tiết từng phiên bản tập dữ liệu ở Bảng~\ref{tab:data_splits_d0_d3}.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    src/.style={rectangle, rounded corners=3pt, draw=uthnavy, fill=uthbg, thick, minimum height=1.0cm, text width=3.1cm, align=center, font=\scriptsize},
+    split/.style={rectangle, rounded corners=3pt, draw=uthblue, fill=blue!5, thick, minimum height=0.95cm, text width=3.2cm, align=center, font=\scriptsize},
+    vault/.style={rectangle, rounded corners=3pt, draw=uthred, fill=red!5, thick, minimum height=0.95cm, text width=3.6cm, align=center, font=\scriptsize},
+    clean/.style={rectangle, rounded corners=3pt, draw=uthteal, fill=teal!6, very thick, minimum height=0.95cm, text width=3.6cm, align=center, font=\scriptsize},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=uthnavy}
+  ]
+    \node[src] (pool) at (0,0) {\textbf{4.000 Ảnh Thật Gốc}\\FFHQ (2.000) + CelebA (2.000)};
+    \node[split] (tr) at (4.8, 1.55) {\textbf{Train Reals: 2.813}\\(70,3\% $\to D_0, D_1, D_2, D_3$)};
+    \node[split] (va) at (4.8, 0.0) {\textbf{Val Reals: 598}\\(15,0\% $\to D_0$--$D_2$ Val, $D_3$ Val)};
+    \node[vault] (te) at (4.8, -1.65) {\textbf{Test Reals: 589}\\(14,7\% $\to$ Khóa vĩnh viễn)};
+
+    \node[clean] (d3tr) at (10.0, 1.55) {\textbf{$D_3$ Train: 5.626 (1:1)}\\2.813 Real + 1.495 RV5.1\\+ 518 Hard + 800 SD 1.5};
+    \node[split] (d3va) at (10.0, 0.0) {\textbf{$D_3$ Val: 1.176}\\598 Real + 578 RV5.1 Val};
+    \node[vault] (d3te) at (10.0, -1.65) {\textbf{3 Kho Test Độc Lập ID}\\Master Frozen: 1.177 (SD 1.5)\\Challenge Vault: 184 (92+92)\\Unseen RV5.1: 1.190 (589+601)};
+
+    \draw[arr] (pool.east) -- ++(0.45,0) |- (tr.west);
+    \draw[arr] (pool.east) -- (va.west);
+    \draw[arr] (pool.east) -- ++(0.45,0) |- (te.west);
+    \draw[arr] (tr.east) -- (d3tr.west);
+    \draw[arr] (va.east) -- (d3va.west);
+    \draw[arr] (te.east) -- (d3te.west);
+  \end{tikzpicture}%
+  }
+  \caption{Luồng phân tách độc lập danh tính (\texttt{identity-disjoint}) từ 4.000 ảnh thật sang các tập huấn luyện và 3 kho kiểm thử}
+  \label{fig:tikz_data_flow}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Thành phần dữ liệu và vai trò của từng nguồn trong toàn bộ hệ thống}
+  \label{tab:data_sources}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.1cm} L{4.3cm} L{2.8cm} Y@{}}
+    \toprule
+    \textbf{Nguồn dữ liệu} & \textbf{Checkpoint / Kho gốc} & \textbf{Quy mô thực tế} & \textbf{Vai trò trong pipeline} \\
+    \midrule
+    Ảnh thật gốc (Real) & FFHQ (2.000) + CelebA-HQ (2.000) & \textbf{4.000 ảnh} & Chia \emph{identity-disjoint}: 2.813 train / 598 val / 589 test \\
+    Bộ A: SD v1.5 Base & \path{stable-diffusion-v1-5} (T2I/I2I) \& \path{sd-inpainting} & \textbf{6.545 thô} (\textbf{5.285 sạch}) & Khởi tạo $D_0$ (2.198 sạch) + AL 2 vòng (1.524 R1 + 1.563 R2 sạch) \\
+    Bộ B: RealisticVision v5.1 & \path{SG161222/Realistic_Vision_V5.1_noVAE} & \textbf{6.000 thô} (\textbf{5.502 sạch}) & OOD Profiling ($M_0$--$M_2^*$) \& trích 1.495 sạch vào $D_3$ (cách ly 601 test + 578 val) \\
+    \midrule
+    \textbf{Tổng ảnh giả sinh mới} & Dual-Engine Diffusion & \textbf{12.545 ảnh giả} & Tổng kho: \textbf{16.545 ảnh} (4.000 Real + 12.545 Fake thô / 10.787 sạch) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Các phiên bản tập dữ liệu \texorpdfstring{$D_0$--$D_3$}{D0-D3} và phân vùng huấn luyện / kiểm thử độc lập}
+  \label{tab:data_splits_d0_d3}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{2.1cm} Y L{2.5cm} Y L{3.1cm}@{}}
+    \toprule
+    \textbf{Phiên bản} & \textbf{Train (Real + Fake)} & \textbf{Validation} & \textbf{Tập kiểm thử độc lập} & \textbf{Mô hình / Checkpoint} \\
+    \midrule
+    $D_0$ (Baseline) & \textbf{4.224} (2.813 Real + 1.411 SD 1.5) & \textbf{797} (598 Real + 199 SD 1.5) & Master Frozen Test: \textbf{1.177} (589 + 588) & $M_0$ (\path{baseline_d0_best.pt}) \\
+    $D_1$ (Active R1) & \textbf{4.705} ($D_0$ + 481 Hard R1) & 797 (như $D_0$) & Master (1.177) + Challenge R1 (170: 85 Fake + 85 Real) & $M_1$ (\path{active_learning_m1_best.pt}) \\
+    $D_2$ (Active R2) & \textbf{4.742} ($D_1$ + 37 Hard R2) & 797 (như $D_0$) & Master (1.177) + Challenge Vault (\textbf{184}) & $M_2$ (Cold) \& $M_2^*$ (Warm-Start) \\
+    $D_3$ (Dual-Engine) & \textbf{5.626} (2.813 Real + 518 Hard + 800 SD + 1.495 RV5.1) & \textbf{1.176} (598 Real + 578 RV5.1 Val) & Unseen RV5.1 Vault: \textbf{1.190} (589 Real + 601 RV5.1 Test) & $M_3$ (\path{active_learning_m3_best.pt}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\begin{auditnote}[Kiểm toán tính toàn vẹn và khắc phục rò rỉ sớm]
+Kiểm tra mã băm SHA-256 trên toàn bộ chuỗi benchmark $D_0, D_1, D_2$ (\path{BENCHMARK_VAULT_INTEGRITY_AUDIT_REPORT.md}) xác nhận \texttt{test.jsonl} ở cả ba giai đoạn đồng nhất tuyệt đối với \path{master_frozen_test.jsonl}, và 100\% đường dẫn ảnh vật lý tồn tại trên đĩa với kích thước $> 0$ byte. Ở giai đoạn thử nghiệm sớm trước khi triển khai bộ chặn phân vùng, kiểm toán từng dòng đã phát hiện 1 mẫu đơn lẻ (\texttt{fake\_ffhq\_00059\_q0\_18}) bị rò rỉ từ nguồn \texttt{ffhq\_00059} của tập test vào $D_2$; nguyên nhân gốc do bộ sinh ứng viên lúc đầu đọc từ \path{data/raw/manifest.jsonl} chưa lọc phân vùng. Lỗi này đã được khắc phục triệt để bằng cách khóa nguồn đầu vào của \path{run_closed_loop_active_learning.py} về duy nhất \path{data/partitions/train_reals.jsonl} và xác minh lại qua \path{build_d3_clean_dataset.py}.
+\end{auditnote}
+
+\FloatBarrier
+\subsection{Khảo sát dữ liệu thực nghiệm (EDA), nhân khẩu học và cân bằng miền}
+
+Phân tích thăm dò dữ liệu (EDA) trên kho ảnh thật gốc được tổng hợp trong Hình~\ref{fig:eda_real_demographics} và Hình~\ref{fig:ffhq_vs_celebahq_bias}. Đợt kiểm toán vật lý tiền đồng bộ trên đĩa (\path{experiments/eda/tables/dataset_summary.csv} và \path{cross_dataset_comparison.csv}) ghi nhận toàn bộ \textbf{2.000 ảnh CelebA-HQ} (\texttt{.jpg}, tổng 231,83 MB, trung bình 118,7 KB/ảnh) và \textbf{1.168/2.000 ảnh FFHQ} khả dụng cục bộ thời điểm EDA (\texttt{.png}, tổng 1.495,25 MB, trung bình 1.310,9 KB/ảnh; 832 ảnh FFHQ còn lại được đồng bộ đầy đủ sau đó, đạt 0 tệp thiếu trên $D_0$--$D_3$) đều giữ chuẩn vuông $1024\times1024$\,px. Tỷ lệ giới tính FFHQ trên toàn manifest ($N=2.000$) đạt \textbf{52,45\% Nữ / 47,55\% Nam} (1.049 / 951), còn trên tập đĩa cục bộ ($N=1.168$) là \textbf{50,68\% Nữ / 49,32\% Nam} (592 / 576) như đối chiếu trong Bảng~\ref{tab:eda_cross_dataset}, Bảng~\ref{tab:eda_age_pose} và Bảng~\ref{tab:eda_real_quality}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig04_eda_real_demographics.pdf}
+  \caption{Khảo sát EDA tập nguồn thật: (a) tồn kho Manifest vs đĩa cục bộ, (b) giới tính \& phụ kiện kính, (c) tháp tuổi FFHQ, (d) biên độ góc đầu}
+  \label{fig:eda_real_demographics}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig05_ffhq_vs_celebahq_bias.pdf}
+  \caption{Đối chiếu thiên lệch quang học giữa CelebA-HQ (chân dung studio) và FFHQ (ảnh đời thực, $n=500$/kho)}
+  \label{fig:ffhq_vs_celebahq_bias}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Đối chiếu nhân khẩu học và góc đầu giữa CelebA-HQ và FFHQ]{Đối chiếu nhân khẩu học, phụ kiện và góc đầu của ảnh thật (\texttt{cross\_dataset\_comparison.csv} \& \texttt{demo\_head\_pose.csv})}
+  \label{tab:eda_cross_dataset}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{@{}L{1.8cm} L{2.2cm} L{2.4cm} L{1.7cm} L{1.3cm} L{1.1cm} Y@{}}
+    \toprule
+    \textbf{Tập nguồn} & \textbf{Đĩa / Manifest} & \textbf{Nữ / Nam} & \textbf{Nhóm trẻ} & \textbf{Đeo kính} & \textbf{Cỡ ảnh} & \textbf{Góc đầu \& đặc trưng} \\
+    \midrule
+    CelebA-HQ & 2.000 / 2.000 (100\%) & 77,35\% / 22,65\% (1.547 / 453) & 78,80\% (1.576) & 3,00\% (60) & $1024^2$ & Chân dung studio chính diện; độ nét cao (291,04) \\
+    FFHQ (Đĩa) & 1.168 / 2.000 (58,4\%) & 50,68\% / 49,32\% (592 / 576)* & 73,54\% (859) & 21,92\% (256) & $1024^2$ & \texttt{yaw} $[-75{,}84^\circ, +80{,}24^\circ]$ (33,05\% $>15^\circ$); \texttt{pitch} $[-33{,}93^\circ, +27{,}90^\circ]$ \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.1cm}
+  \raggedright\footnotesize *Trên toàn bộ 2.000 ảnh FFHQ trong manifest gốc: 1.049 Nữ (52,45\%) / 951 Nam (47,55\%), đầy đủ 10 nhóm tuổi từ 0--2 đến 70--120.
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Phân bố 10 nhóm tuổi và thống kê tư thế đầu trên tập FFHQ cục bộ]{Phân bố chi tiết 10 nhóm tuổi và thống kê tư thế đầu 3 trục trên tập FFHQ khả dụng cục bộ ($N=1.168$, \texttt{demo\_age\_granular.csv} \& \texttt{demo\_head\_pose.csv})}
+  \label{tab:eda_age_pose}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} L{1.7cm} r r L{1.7cm} c c c c c @{}}
+    \toprule
+    \textbf{Nhóm tuổi} & \textbf{Số lượng} & \textbf{Tỷ lệ} & \textbf{Trục góc} & \textbf{Mean $\pm$ Std} & \textbf{Median} & \textbf{Min} & \textbf{Max} & \textbf{$>15^\circ$} \\
+    \midrule
+    0--2 / 3--6 & 43 / 74 & 3,68\% / 6,34\% & \texttt{yaw} (ngang) & $3{,}84^\circ \pm 16{,}71^\circ$ & $3{,}38^\circ$ & $-75{,}84^\circ$ & $+80{,}24^\circ$ & \textbf{33,05\%} \\
+    7--9 / 10--14 & 45 / 42 & 3,85\% / 3,60\% & \texttt{pitch} (gật) & $3{,}47^\circ \pm 7{,}82^\circ$ & $3{,}83^\circ$ & $-33{,}93^\circ$ & $+27{,}90^\circ$ & 8,13\% \\
+    15--19 / 20--29 & 77 / 323 & 6,59\% / 27,65\% & \texttt{roll} (nghiêng) & $-0{,}01^\circ \pm 3{,}59^\circ$ & $-0{,}13^\circ$ & $-17{,}75^\circ$ & $+33{,}46^\circ$ & 0,43\% \\
+    30--39 / 40--49 & 255 / 161 & 21,83\% / 13,78\% & \multicolumn{6}{l}{\emph{Tổng hợp}: FFHQ bổ sung đa dạng góc nghiêng, kính mắt (21,92\%)} \\
+    50--69 / 70--120 & 128 / 20 & 10,96\% / 1,71\% & \multicolumn{6}{l}{và nhóm trẻ em/cao tuổi mà CelebA-HQ studio còn thiếu.} \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption[So sánh chỉ số quang học CelebA-HQ và FFHQ]{So sánh chỉ số quang học của CelebA-HQ và FFHQ (\texttt{image\_quality\_summary.csv}, $n=500$ mẫu/tập)}
+  \label{tab:eda_real_quality}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}L{1.8cm} c c c c c c Y@{}}
+    \toprule
+    \textbf{Tập nguồn} & \textbf{Mẫu} & \textbf{Sharp Mean} & \textbf{Sharp Med} & \textbf{Sharp P05} & \textbf{Brightness} & \textbf{Contrast} & \textbf{RGB Mean} \\
+    \midrule
+    CelebA-HQ & 500 & 291,04 & 174,13 & 38,28 & 112,7 $\pm$ 30,78 & 60,81 & (132,37 / 106,63 / 92,42) \\
+    FFHQ & 500 & 143,27 & 101,88 & 42,65 & 116,4 $\pm$ 28,98 & 58,16 & (134,71 / 110,36 / 99,47) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Về mặt trực quan, các mẫu đại diện hai kho ảnh thật được trưng bày trên Hình~\ref{fig:real_representative_gallery}; đối chứng ba chế độ sinh giữa hai động cơ trên Hình~\ref{fig:dual_engine_zoom}; dải đối chứng theo chủ thể của RV5.1 trên Hình~\ref{fig:rv51_subject_strips}; và bộ sưu tập không trùng lặp giữa Ảnh thật -- SD 1.5 sạch -- Mẫu khó trên Hình~\ref{fig:sd15_gallery}. Việc phối trộn đồng đều $2.000 + 2.000$ ảnh giúp bộ dò không học nhầm thiên lệch ánh sáng studio hay phông nền của một tập riêng lẻ. Toàn bộ ảnh đầu vào được chuẩn hóa về $512 \times 512$\,px trước khi \texttt{MetaDinoV2Wrapper.forward()} đưa về $504 \times 504$\,px ($36 \times 36 = 1.296$ patches).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig06_real_representative_gallery.jpg}
+  \caption{Bảng trưng bày mẫu đại diện ảnh thật từ kho FFHQ và CelebA-HQ trong khảo sát EDA}
+  \label{fig:real_representative_gallery}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig07_dual_engine_3modes_zoom.jpg}
+  \caption{Đối chiếu trực quan ba chế độ (kèm phóng đại $2\times$ vùng da \& biên mặt nạ): SD 1.5 Base vs RealisticVision v5.1}
+  \label{fig:dual_engine_zoom}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig08_rv51_subject_strips.jpg}
+  \caption{Đối chứng chi tiết theo từng chủ thể (CelebA-HQ \#0, \#9, \#107) qua ba chế độ RealisticVision v5.1}
+  \label{fig:rv51_subject_strips}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{./media/fig09_sd15_real_syn_hard_gallery.jpg}
+  \caption{Bộ sưu tập đối chứng không trùng lặp: Ảnh thật (Hàng 1), SD 1.5 sạch (Hàng 2) và Mẫu khó Challenge Vault (Hàng 3)}
+  \label{fig:sd15_gallery}
+\end{figure}
+
+\FloatBarrier

@@ -1,0 +1,180 @@
+\chaptersec{Kiểm toán chất lượng đa tầng (ImageCurationGate)}{KIỂM TOÁN CHẤT LƯỢNG ĐA TẦNG VÀ HỆ THỐNG LỌC DỮ LIỆU (IMAGECURATIONGATE)}
+\label{sec:ch5}
+
+\subsection{Kiến trúc ba tầng của cổng kiểm duyệt \texorpdfstring{\texttt{ImageCurationGate}}{ImageCurationGate}}
+
+Trong triết lý \emph{Dataset-First}, chất lượng của mô hình phát hiện phụ thuộc trực tiếp vào độ tinh khiết quang học, tính toàn vẹn giải phẫu và sự đa dạng ngữ nghĩa của tập dữ liệu huấn luyện. Để loại bỏ các ảnh tổng hợp bị lỗi khung hình, mờ nhòe, cháy sáng hoặc lộ đường ghép biên thô thiển trước khi đưa vào huấn luyện, nhóm thiết kế bộ lọc đa tầng \texttt{ImageCurationGate} (\path{src/pipelines/curate_image_dataset.py} kết hợp các hàm kiểm toán hình học/quang học tại \path{src/common/metrics.py}) theo quy trình ba tầng tuần tự được hình thức hóa tại Thuật toán~\ref{alg:curation_gate}:
+
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Tầng 1 --- Kiểm tra hình học và định vị khuôn mặt}: Sử dụng mạng tích chập nhẹ \textbf{YuNet} (\path{face_detection_yunet_2023mar.onnx})~\cite{wu2023yunet} làm bộ dò chính (kèm cơ chế dự phòng Haar Cascade mặc định và nới lỏng). Với ảnh kích thước $W \times H$ và khung bao khuôn mặt lớn nhất $(x_f, y_f, w_f, h_f)$, cổng áp dụng năm điều kiện hình học:
+  \begin{itemize}[leftmargin=1.2em]
+    \item Tỷ lệ diện tích và tỷ lệ khung hình: ở cấu hình tiền kiểm là $r_{\text{area}} = \frac{w_f \cdot h_f}{W \cdot H} \in [0{,}20,\, 0{,}65]$; trong mã nguồn hiện hành tại \path{src/common/metrics.py}, YuNet dùng $r_{\text{area}} \in [0{,}15,\, 0{,}72]$ (Haar dự phòng dùng $[0{,}20,\, 0{,}65]$) kèm kiểm tra tỷ lệ khung hình $h_f/w_f \in [0{,}65,\, 1{,}75]$ (Haar $[0{,}65,\, 1{,}60]$).
+    \item Vị trí tâm khuôn mặt: $c_x = \frac{x_f + 0{,}5 w_f}{W} \in [0{,}15,\, 0{,}85]$ và $c_y = \frac{y_f + 0{,}5 h_f}{H} \in [0{,}15,\, 0{,}85]$.
+    \item Tính đơn nhất chủ thể: số khuôn mặt phụ có diện tích $\ge 0{,}20 A_{\text{dom}}$ và $\ge 0{,}05 W H$ không được vượt quá $1$.
+    \item Cắt cụt vùng trán/đỉnh đầu: nếu $y_f \le 0{,}04 H$ và mật độ điểm ảnh da vùng 16 hàng đầu $\operatorname{mean}(\text{SkinMask}_{[:16,:]}) > 0{,}35$ thì loại.
+    \item Cắt cụt vùng cằm/hàm: ở Haar dự phòng kiểm tra $(y_f + h_f) \ge 0{,}96 H \land \operatorname{mean}(\text{SkinMask}_{[-16:,:]}) > 0{,}35$; còn nhánh YuNet hiện hành kiểm tra đồng thời $(y_f + h_f) \ge 0{,}98 H$, mốc đáy miệng $\ge 0{,}88 H$ và mật độ da vùng đáy $> 0{,}35$.
+  \end{itemize}
+
+  \item \textbf{Tầng 2 --- Kiểm tra quang học, độ nét và phổ tần số}: Đánh giá độ sắc nét biên trên ảnh xám chuẩn hóa $I_{\text{gray}} \in [0, 1]^{H\times W}$ và mức độ bão hòa ánh sáng trên vùng mặt uint8 $I_{\text{face}} \in [0, 255]^{h_f\times w_f\times 3}$:
+  \begin{align}
+    S_{\text{Lap}} &= \operatorname{Var}\!\bigl(\nabla^2 I_{\text{gray}}\bigr) \cdot 1000, \nonumber \\
+    r_{\text{clip}}^{\text{pre}} &= \frac{1}{3 w_f h_f} \sum_{c \in \{R,G,B\}} \sum_{y,x} \mathbb{1}\!\left[I_{\text{face}}(c,y,x) \ge 252\right], \nonumber \\
+    r_{\text{clip}}^{\text{live}} &= \frac{1}{w_f h_f} \sum_{y,x} \mathbb{1}\!\left[\min_{c \in \{R,G,B\}} I_{\text{face}}(c,y,x) \ge 252\right],
+    \label{eq:lap_clip}
+  \end{align}
+  trong đó $\nabla^2$ là toán tử Laplacian rời rạc nhân chập $3\times 3$ với hạt nhân $\bigl[\begin{smallmatrix} 0 & 1 & 0 \\ 1 & -4 & 1 \\ 0 & 1 & 0 \end{smallmatrix}\bigr]$. Trong cấu hình tiền kiểm Block 1, ảnh bị loại nếu $S_{\text{Lap}} < 3{,}50$ hoặc $r_{\text{clip}}^{\text{pre}} > 0{,}04$; sau kiểm toán, mã nguồn hiện hành sử dụng $r_{\text{clip}}^{\text{live}} > 0{,}08$ (bão hòa đồng thời cả 3 kênh $R,G,B$) và ngưỡng độ nét thích ứng $\tau_{\text{lap}}(m)$. Bên cạnh đó, hệ thống kiểm toán bổ sung thêm phân tích tỷ lệ điểm ảnh da trong không gian YCbCr ($C_b \in [77, 127],\, C_r \in [133, 173]$) và năng lượng phổ tần số cao vùng má bằng biến đổi Fourier 2 chiều (\emph{Cheek 2D-FFT}).
+
+  \item \textbf{Tầng 3 --- Đường ghép biên, ngữ nghĩa CLIP và chống trùng lặp}: Để phát hiện đường nối ngang bất thường, cổng tính độ dốc Sobel theo trục tung trên từng hàng của vùng mặt dưới và kiểm tra tỷ số đỉnh (kèm kiểm tra \texttt{verify\_boundary\_seam} với \texttt{max\_gradient\_diff = 35,0} riêng cho chế độ Inpainting):
+  \begin{align}
+    \mu_{\text{SobelY}}(y) &= \frac{1}{W_{\text{roi}}} \sum_{x} \left|\frac{\partial I_{\text{gray}}}{\partial y}(y,x)\right|, \nonumber \\
+    \frac{\max_y \mu_{\text{SobelY}}(y)}{\operatorname{median}_y \mu_{\text{SobelY}}(y)} &> 8{,}0 \;\land\; \max_y \mu_{\text{SobelY}}(y) > 20{,}0.
+    \label{eq:sobel_seam}
+  \end{align}
+  Cuối cùng, ảnh vượt qua ba tầng được gắn dấu vân tay định danh SHA-256 (chống trùng lặp nhị phân tuyệt đối), mã băm tri giác \emph{Perceptual dHash} (ngưỡng khoảng cách Hamming loại bản sao gần giống) và vector nhúng ngữ nghĩa CLIP ViT-B/32~\cite{radford2021clip}.
+\end{enumerate}
+
+\begin{algorithm}[htbp]
+  \caption{Quy trình kiểm duyệt đa tầng \texttt{ImageCurationGate} theo chế độ sinh}
+  \label{alg:curation_gate}
+  \begin{algorithmic}[1]
+    \Require Ảnh ứng viên $I$, chế độ $m \in \{\texttt{sd\_text2img}, \texttt{sd\_img2img}, \texttt{sd\_inpaint}\}$, ngưỡng $\tau_{\text{lap}}(m)$
+    \Ensure Quyết định $\texttt{PASS}/\texttt{REJECT}$ và danh sách lý do $\mathcal{R}$
+    \State $\mathcal{R} \leftarrow \emptyset$
+    \State $\mathcal{B} \leftarrow \operatorname{DetectFacesYuNet}(I)$
+    \If{$\mathcal{B} = \emptyset$} \State $\mathcal{B} \leftarrow \operatorname{DetectFacesHaar}(I)$ \EndIf
+    \If{$|\mathcal{B}| = 0$} \State \Return $(\texttt{REJECT}, \{\text{NoFace}\})$ \EndIf
+    \State Chọn khung bao trội $(x_f, y_f, w_f, h_f) \in \mathcal{B}$ có diện tích $A_{\text{dom}}$ lớn nhất
+    \State Kiểm tra tỷ lệ diện tích, tâm $(c_x, c_y)$, đa mặt phụ và cắt biên kết hợp $\text{SkinMask}_{\text{HSV}}$; nếu vi phạm, thêm vào $\mathcal{R}$
+    \State Tính $S_{\text{Lap}}$ và $r_{\text{clip}}$ theo~\eqref{eq:lap_clip}; nếu $S_{\text{Lap}} < \tau_{\text{lap}}(m)$ hoặc vượt ngưỡng cháy sáng, thêm vào $\mathcal{R}$
+    \State Tính $\mu_{\text{SobelY}}(y)$ theo~\eqref{eq:sobel_seam} (và kiểm tra viền ghép riêng nếu $m = \texttt{sd\_inpaint}$); nếu vi phạm, thêm vào $\mathcal{R}$
+    \State Tính mã băm SHA-256 và dHash $64$-bit; nếu trùng tập đã lưu (khoảng cách Hamming $\le \delta_{\text{hash}}$), thêm vào $\mathcal{R}$
+    \If{$\mathcal{R} = \emptyset$}
+      \State \Return $(\texttt{PASS}, \emptyset)$
+    \Else
+      \State \Return $(\texttt{REJECT}, \mathcal{R})$
+    \EndIf
+  \end{algorithmic}
+\end{algorithm}
+
+\FloatBarrier
+\FloatBarrier
+\subsection{Kiểm toán thực nghiệm trên Block 1 và bất đối xứng giữa các chế độ}
+
+Tại đợt kiểm toán định lượng tiền hiệu chỉnh trên toàn bộ lô tổng hợp Block 1 trước bước khử trùng lặp (mã nguồn \path{CURATION_GATE_MATHEMATICAL_AUDIT_REPORT.md}, tổng \textbf{3.064} lượt sinh gồm 1.019 \texttt{sd\_text2img}, 1.022 \texttt{sd\_inpaint} và 1.023 \texttt{sd\_img2img}), trong số \textbf{890 mẫu bị từ chối}, hệ thống ghi nhận tổng cộng \textbf{1.022 kích hoạt lỗi riêng lẻ} (87,3\% mẫu trượt do đúng 1 quy tắc, 11,5\% trượt do 2 quy tắc và 1,2\% trượt do 3 quy tắc đồng thời). Bảng~\ref{tab:curation_triggers} liệt kê 10 tiêu chí gây loại bỏ chính (chiếm 1.014/1.022 lượt kích hoạt cùng 8 lượt lỗi phụ nhỏ) và công thức toán học tương ứng, còn Hình~\ref{fig:curation_funnel} và Bảng~\ref{tab:curation_portfolio_full} đối chiếu phễu sàng lọc trên danh mục sản xuất khử trùng lặp cuối cùng gồm 12.545 ảnh thô (trong đó Block 1 có 2.745 ảnh).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Thống kê 10 tiêu chí gây loại bỏ trên 890 mẫu bị từ chối tại kiểm toán toán học Block 1}
+  \label{tab:curation_triggers}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c l c c Y@{}}
+    \toprule
+    \textbf{Hạng} & \textbf{Tiêu chí kiểm duyệt} & \textbf{Số lượt} & \textbf{Tỷ lệ / 890} & \textbf{Biểu thức toán học kiểm tra} \\
+    \midrule
+    1 & Khuôn mặt quá nhỏ & 425 & 47,75\% & $\frac{w_f \cdot h_f}{W \cdot H} < 0{,}20$ \\
+    2 & Độ nét Laplacian thấp & 152 & 17,08\% & $\operatorname{Var}(\nabla^2 I_{\text{gray}}) \cdot 1000 < 3{,}50$ \\
+    3 & Cháy sáng điểm sáng & 109 & 12,25\% & $\frac{1}{3 w_f h_f}\sum_{c,y,x} \mathbb{1}[I_{c,y,x} \ge 252] > 0{,}04$ \\
+    4 & Không phát hiện khuôn mặt & 84 & 9,44\% & $N_{\text{faces}}(\text{Haar/YuNet}) = 0$ \\
+    5 & Phát hiện nhiều khuôn mặt & 63 & 7,08\% & $N(A \ge 0{,}20 A_{\text{dom}} \land A \ge 0{,}05 WH) > 1$ \\
+    6 & Mặt lệch tâm nghiêm trọng & 48 & 5,39\% & $c_x \notin [0{,}15, 0{,}85] \lor c_y \notin [0{,}15, 0{,}85]$ \\
+    7 & Đứt gãy đường ghép ngang & 41 & 4,61\% & $\frac{\max(\mu_{\text{SobelY}})}{\operatorname{median}(\mu_{\text{SobelY}})} > 8{,}0 \land \max(\mu_{\text{SobelY}}) > 20{,}0$ \\
+    8 & Khuôn mặt quá lớn & 39 & 4,38\% & $\frac{w_f \cdot h_f}{W \cdot H} > 0{,}65$ \\
+    9 & Cắt cụt trán / đỉnh đầu & 30 & 3,37\% & $y_f \le 0{,}04 H \land \operatorname{mean}(\text{SkinMask}_{[:16,:]}) > 0{,}35$ \\
+    10 & Cắt cụt cằm / hàm dưới & 23 & 2,58\% & $(y_f + h_f) \ge 0{,}96 H \land \operatorname{mean}(\text{SkinMask}_{[-16:,:]}) > 0{,}35$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Điểm đáng chú ý là sự bất đối xứng cực lớn giữa ba chế độ tổng hợp trên Block 1:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{\texttt{sd\_text2img}} có tỷ lệ loại lên tới \textbf{48,68\%} (496/1.019 ảnh bị loại), trong đó riêng lỗi khuôn mặt quá nhỏ ($<20\%$) chiếm \textbf{35,03\%} tổng số ảnh sinh ra (357 mẫu). Nguyên nhân gốc rễ là chế độ văn bản thuần không có khung tham chiếu không gian nên Stable Diffusion v1.5 thường bố cục ảnh bán thân hoặc toàn thân (khuôn mặt chỉ chiếm 5\%--18\% khung hình).
+  \item \textbf{\texttt{sd\_inpaint}} có tỷ lệ loại \textbf{19,47\%} (199/1.022 ảnh) nhờ thừa hưởng khung bao chuẩn của FFHQ/CelebA-HQ; các lỗi chủ yếu xuất phát từ đường ghép ngang đột biến (32 mẫu) và cháy sáng cục bộ (48 mẫu).
+  \item \textbf{\texttt{sd\_img2img}} có tỷ lệ loại \textbf{19,06\%} (195/1.023 ảnh), duy trì độ ổn định hình học rất cao ở $s=0{,}30$; nguyên nhân loại chính là độ nét Laplacian thấp (68 mẫu) và bão hòa sáng (41 mẫu).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig14_curation_funnel_deep_audit.pdf}
+  \caption{Phễu kiểm duyệt \texttt{ImageCurationGate} và tỷ lệ loại bỏ theo từng chế độ trên toàn bộ 12.545 ảnh thô (SD 1.5 và RV5.1) cùng đối chứng kiểm toán người thật}
+  \label{fig:curation_funnel}
+\end{figure}
+
+\FloatBarrier
+\subsection{Kiểm toán Sai số Loại I trên 200 ảnh người thật và hiệu chỉnh ngưỡng thích ứng}
+
+Một trong những phát hiện toán học quan trọng nhất của nhóm là việc đánh giá Sai số Loại I (\emph{Type I Error} --- từ chối oan ảnh người thật hợp lệ) khi chạy nguyên bản bộ lọc tiền kiểm trên \textbf{200 ảnh chân dung người thật} lấy mẫu từ \path{data/raw/manifest.jsonl}. Kết quả cho thấy \textbf{148/200 ảnh thật (74,0\%)} bị từ chối dưới ngưỡng cứng $\tau_{\text{lap}} = 3{,}50$, và ngay cả khi bỏ qua tiêu chí độ nét, vẫn có \textbf{34/200 ảnh (17,0\%)} bị loại oan bởi các quy tắc hình học và quang học! Phân rã chi tiết 200 ảnh thật bộc lộ ba cơ chế sai lệch:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Độ nét Laplacian toàn khung và hiệu ứng xóa phông (138/200 = 69,0\% bị loại oan)}: Toán tử $S_{\text{Lap}}$ tính phương sai trên \emph{toàn bộ khung ảnh} $512\times 512$, bao gồm cả hậu cảnh mờ (\emph{bokeh} tại khẩu độ $f/1{,}4$--$f/2{,}0$ chiếm tới 70\% diện tích khung ảnh có gradient gần bằng 0) và làn da mịn tự nhiên của trẻ sơ sinh (\texttt{0-2}, \texttt{3-6}). Phân phối thực nghiệm $S_{\text{Lap}}$ trên 200 ảnh người thật đạt: $q_{01} = 0{,}833$, $q_{05} = 1{,}171$, $q_{10} = 1{,}443$, trung vị $q_{50} = \mathbf{2{,}795}$, trung bình $\mu = \mathbf{3{,}168}$ và $q_{75} = 3{,}801$. Như vậy, ngưỡng cứng $3{,}50$ nằm tận ở \textbf{phân vị thứ 69 của ảnh người thật}, vô tình loại bỏ hơn hai phần ba ảnh chân dung chất lượng cao!
+  \item \textbf{Bão hòa điểm sáng theo kênh màu đơn lẻ (25/200 = 12,5\% bị loại oan)}: Biểu thức \texttt{np.mean(face\_rgb >= 252)} tính trung bình độc lập trên từng kênh con $R, G, B$. Trong nhiếp ảnh chân dung ánh sáng mạnh (\emph{high-key studio}) với tông da sáng, kênh Đỏ thường chạm ngưỡng $R \ge 252$ trên trán và gò má trong khi kênh Lục ($G \approx 210$) và Lam ($B \approx 195$) vẫn giữ nguyên chi tiết da. Điều này gây báo động giả cho 12,5\% người thật và 109 ảnh tổng hợp.
+  \item \textbf{Nhầm lẫn da cổ và áo cổ rộng với cắt cụt cằm (8/200 = 4,0\% bị loại oan)}: Khi chủ thể mặc áo cổ chữ V hoặc khung mặt chạm đáy ($y_f + h_f \ge 491$\,px), vùng da cổ và xương đòn ở 16 hàng dưới cùng bị bộ lọc HSV ($H \in [0, 28],\, S \ge 35,\, V \ge 50$) gắn nhãn là ``cằm bị cắt cụt'' (loại oan 23 ảnh tổng hợp và 8 ảnh thật).
+\end{enumerate}
+
+Dựa trên kiểm toán này, nhóm chuyển sang chiến lược \textbf{hiệu chỉnh ngưỡng độ nét thích ứng theo phân vị $q=0{,}05$ riêng cho từng chế độ} và kết hợp kiểm tra phổ tần số cao vùng má Cheek 2D-FFT (Hình~\ref{fig:ycbcr_cheek_fft}). Bảng~\ref{tab:type1_real_audit} tóm tắt đầy đủ 7 nguyên nhân từ chối oan trên 200 ảnh người thật, trong khi Bảng~\ref{tab:curation_portfolio_full} đối chiếu số lượng qua cổng trên toàn kho 12.545 ảnh (giữ lại \textbf{10.787 ảnh giả sạch} trong sản xuất và \textbf{10.836/12.545 = 86,38\%} trong rà soát mở rộng đồng nhất tại ngưỡng $\tau_{\text{lap}} = 1{,}2853$ và ngưỡng khử trùng lặp tri giác $\delta_{\text{dHash}} = 2$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng kiểm toán Sai số Loại I trên 200 ảnh chân dung người thật (FFHQ/CelebA-HQ) dưới ngưỡng tiền kiểm cứng $\tau_{\text{lap}} = 3{,}50$}
+  \label{tab:type1_real_audit}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c L{4.2cm} r r Y@{}}
+    \toprule
+    \textbf{STT} & \textbf{Tiêu chí gây loại oan} & \textbf{Số ca} & \textbf{Tỷ lệ / 200} & \textbf{Cơ chế vật lý gây báo động giả} \\
+    \midrule
+    1 & Độ nét Laplacian thấp ($<3{,}50$) & 138 & 69,0\% & Xóa phông bokeh $f/1{,}4$--$f/2{,}0$ và da trẻ em ($q_{50}=2{,}795 < 3{,}50$). \\
+    2 & Cháy sáng điểm sáng ($>4{,}0\%$) & 25 & 12,5\% & Đếm kênh màu $R,G,B$ độc lập thay vì độ chói $Y$ trên ảnh high-key. \\
+    3 & Cắt cụt cằm / hàm dưới & 8 & 4,0\% & Bộ lọc HSV nhận nhầm vùng da cổ và áo cổ chữ V ở 16 hàng đáy. \\
+    4 & Khuôn mặt quá nhỏ ($<20\%$) & 7 & 3,5\% & Ảnh chân dung toàn thân/bán thân nghệ thuật có bố cục rộng. \\
+    5 & Không dò được mặt (Haar) & 4 & 2,0\% & Góc nghiêng đầu lớn hoặc tóc che một phần hốc mắt. \\
+    6 & Cắt cụt trán / đỉnh đầu & 2 & 1,0\% & Khung chân dung cận cảnh (\emph{close-up}) chạm mép trên. \\
+    7 & Đứt gãy đường ghép ngang & 2 & 1,0\% & Đường viền kính mắt hoặc bóng đổ ngang qua sống mũi. \\
+    \midrule
+    \multicolumn{2}{r}{\textbf{Tổng số ảnh thật bị loại oan:}} & \textbf{148} & \textbf{74,0\%} & \textbf{34/200 (17,0\%)} vẫn bị loại ngay cả khi bỏ ngưỡng độ nét. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tổng hợp kết quả kiểm duyệt toàn kho 12.545 ảnh giả trên 4 phân vùng và 3 chế độ sinh (đối chiếu \texttt{full\_portfolio\_extended\_audit.json} tại $\tau_{\text{lap}}=1{,}2853$)}
+  \label{tab:curation_portfolio_full}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}Y L{2.2cm} r r r r r@{}}
+    \toprule
+    \textbf{Phân vùng / Động cơ} & \textbf{Chế độ} & \textbf{Tổng thô} & \textbf{Đạt chuẩn} & \textbf{Loại bỏ} & \textbf{Tỷ lệ đạt} & \textbf{Độ nét TB} \\
+    \midrule
+    \multirow{4}{*}{\texttt{sd15\_block1\_raw}} & \texttt{sd\_img2img} & 918 & 854 & 64 & 93,03\% & 7,84 \\
+     & \texttt{sd\_inpaint} & 915 & 775 & 140 & 84,70\% & 8,35 \\
+     & \texttt{sd\_text2img} & 912 & 618 & 294 & 67,76\% & 14,61 \\
+     & \textbf{Tổng Block 1 (mở rộng / SX)} & \textbf{2.745} & \textbf{2.247 / 2.198} & \textbf{498 / 547} & \textbf{81,86\% / 80,07\%} & \textbf{10,26} \\
+    \midrule
+    \multirow{4}{*}{\texttt{sd15\_al\_round1}} & \texttt{sd\_img2img} & 633 & 602 & 31 & 95,10\% & 7,24 \\
+     & \texttt{sd\_inpaint} & 633 & 508 & 125 & 80,25\% & 8,67 \\
+     & \texttt{sd\_text2img} & 634 & 414 & 220 & 65,30\% & 14,34 \\
+     & \textbf{Tổng Vòng 1} & \textbf{1.900} & \textbf{1.524} & \textbf{376} & \textbf{80,21\%} & \textbf{10,09} \\
+    \midrule
+    \multirow{4}{*}{\texttt{sd15\_al\_round2}} & \texttt{sd\_img2img} & 540 & 512 & 28 & 94,81\% & 7,21 \\
+     & \texttt{sd\_inpaint} & 897 & 744 & 153 & 82,94\% & 8,49 \\
+     & \texttt{sd\_text2img} & 463 & 307 & 156 & 66,31\% & 14,77 \\
+     & \textbf{Tổng Vòng 2} & \textbf{1.900} & \textbf{1.563} & \textbf{337} & \textbf{82,26\%} & \textbf{9,66} \\
+    \midrule
+    \multirow{4}{*}{\texttt{rv51\_ood\_6k}} & \texttt{sd\_inpaint} & 2.000 & 1.919 & 81 & 95,95\% & 9,55 \\
+     & \texttt{sd\_img2img} & 2.000 & 1.933 & 67 & 96,65\% & 5,59 \\
+     & \texttt{sd\_text2img} & 2.000 & 1.650 & 350 & 82,50\% & 4,36 \\
+     & \textbf{Tổng RV5.1 (6K)} & \textbf{6.000} & \textbf{5.502} & \textbf{498} & \textbf{91,70\%} & \textbf{6,50} \\
+    \midrule
+    \multicolumn{2}{r}{\textbf{Tổng kho hợp nhất (SX / Mở rộng):}} & \textbf{12.545} & \textbf{10.787 / 10.836} & \textbf{1.758 / 1.709} & \textbf{85,99\% / 86,38\%} & \textbf{8,34} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig15_ycbcr_skin_and_cheek_fft.pdf}
+  \caption{Phân tích bổ trợ Tầng 2: phân bố tỷ lệ điểm ảnh da trong không gian YCbCr và năng lượng phổ tần số cao vùng má (Cheek 2D-FFT) giữa ảnh thật và các chế độ sinh ảnh giả}
+  \label{fig:ycbcr_cheek_fft}
+\end{figure}
+
+\FloatBarrier

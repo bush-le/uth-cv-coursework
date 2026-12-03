@@ -1,0 +1,524 @@
+% !TEX program = xelatex
+\documentclass[12pt,a4paper]{article}
+
+\usepackage{amsmath,amssymb,mathtools,amsthm}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp}
+\else
+  \usepackage{unicode-math}
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+  \setmainfont{Liberation Serif}
+  \setmonofont{Liberation Mono}[Scale=0.80]
+\fi
+
+\usepackage[bidi=default]{babel}
+\babelprovide[main,import]{vietnamese}
+\ifPDFTeX\else
+  \babelfont{rm}{Liberation Serif}
+  \babelfont{tt}{Liberation Mono}
+\fi
+
+% Standard Vietnamese Academic / Thesis A4 Paper Margins (Binding left=3.0cm)
+\usepackage[
+  a4paper,
+  left=3.5cm,
+  right=2.0cm,
+  top=2.5cm,
+  bottom=2.5cm,
+  includeheadfoot,
+  headheight=18pt,
+  headsep=12pt,
+  footskip=24pt
+]{geometry}
+
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{placeins}
+\usepackage{siunitx}
+\usepackage{enumitem}
+\usepackage{indentfirst}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{needspace}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hyphens]{url}
+\def\UrlBreaks{\do\/\do\_\do\-\do\.}
+\Urlmuskip=0mu plus 1mu
+\usepackage{hyperref}
+\usepackage{bookmark}
+
+% ------------------------------------------------------------------------------
+% Color Palette & Academic Styling (100% Unified Serif Typography)
+% ------------------------------------------------------------------------------
+\definecolor{uthblue}{HTML}{1D4ED8}
+\definecolor{uthnavy}{HTML}{0F172A}
+\definecolor{uthslate}{HTML}{475569}
+\definecolor{uthteal}{HTML}{0D9488}
+\definecolor{uthgreen}{HTML}{15803D}
+\definecolor{uthred}{HTML}{B91C1C}
+\definecolor{uthamber}{HTML}{D97706}
+\definecolor{uthbg}{HTML}{F8FAFC}
+\definecolor{uthrow}{HTML}{F1F5F9}
+\definecolor{uthborder}{HTML}{CBD5E1}
+
+\sisetup{
+  output-decimal-marker = {,},
+  group-separator = {.},
+  group-minimum-digits = 4,
+  detect-all = true
+}
+
+\urlstyle{tt}
+\hypersetup{
+  pdftitle={UTH Computer Vision Coursework - Topic 11 Final Report (Group 4)},
+  pdfauthor={Group 4 - Ho Chi Minh City University of Transport (UTH)},
+  pdfsubject={Stable Diffusion-Based Synthetic Facial Dataset Generation for Deepfake Detection},
+  pdflang={vi},
+  colorlinks=true,
+  linkcolor=uthnavy,
+  urlcolor=uthblue,
+  citecolor=uthblue
+}
+
+\captionsetup{
+  font=small,
+  labelfont={bf,color=uthnavy},
+  justification=centering,
+  skip=6pt
+}
+
+% Fix babel[vietnamese] overriding standard heading names
+\addto\captionsvietnamese{%
+  \renewcommand{\contentsname}{MỤC LỤC}%
+  \renewcommand{\listfigurename}{DANH MỤC HÌNH}%
+  \renewcommand{\listtablename}{DANH MỤC BẢNG}%
+  \renewcommand{\figurename}{Hình}%
+  \renewcommand{\tablename}{Bảng}%
+  \renewcommand{\refname}{TÀI LIỆU THAM KHẢO}%
+  \renewcommand{\appendixname}{PHỤ LỤC}%
+}
+\renewcommand{\lstlistingname}{Đoạn mã}
+\floatname{algorithm}{Thuật toán}
+\renewcommand{\listalgorithmname}{DANH MỤC THUẬT TOÁN}
+\algrenewcommand\algorithmicrequire{\textbf{Đầu vào:}}
+\algrenewcommand\algorithmicensure{\textbf{Đầu ra:}}
+\algrenewcommand\algorithmicif{\textbf{nếu}}
+\algrenewcommand\algorithmicthen{\textbf{thì}}
+\algrenewcommand\algorithmicelse{\textbf{ngược lại}}
+\algrenewcommand\algorithmicfor{\textbf{với mọi}}
+\algrenewcommand\algorithmicdo{\textbf{thực hiện}}
+\algrenewcommand\algorithmicreturn{\textbf{trả về}}
+\algrenewcommand\algorithmicend{\textbf{kết thúc}}
+
+% Float placement tuning (ZERO [H] hard floats)
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\bottomfraction}{0.80}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.78}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+
+% Unified Serif Headings with clean section separation (display style = zero hanging indent)
+\titleformat{\section}[display]
+  {\thispagestyle{plain}\raggedright}
+  {\large\bfseries\color{uthblue}\MakeUppercase{Chương \thesection}}
+  {4pt}
+  {\Large\bfseries\color{uthnavy}}
+  [\vspace{4pt}{\color{uthnavy}\titlerule[0.8pt]}]
+\titleformat{name=\section,numberless}[block]
+  {\thispagestyle{plain}\raggedright\Large\bfseries\color{uthnavy}}
+  {}{0pt}{}
+  [\vspace{4pt}{\color{uthnavy}\titlerule[0.8pt]}]
+\titleformat{\subsection}
+  {\needspace{6\baselineskip}\raggedright\large\bfseries\color{uthnavy}}
+  {\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}
+  {\raggedright\normalsize\bfseries\color{uthslate}}
+  {\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{2pt plus 2pt minus 1pt}{10pt plus 2pt}
+\titlespacing*{\subsection}{0pt}{12pt plus 2pt minus 1pt}{5pt plus 1pt}
+\titlespacing*{\subsubsection}{0pt}{8pt plus 2pt minus 1pt}{4pt plus 1pt}
+
+% Paragraph rhythm & line spacing (equivalent to 1.5 lines in Word)
+\setlist[itemize,enumerate]{itemsep=3pt,topsep=4pt,parsep=1pt}
+\setstretch{1.25}
+\setlength{\parindent}{0.8cm}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{11pt plus 2pt minus 2pt}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\emergencystretch=4em
+
+% Running Header & Footer (single-line concise headers via short titles)
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\itshape\color{uthslate}Topic 11 --- Group 4}
+\fancyhead[R]{\footnotesize\itshape\color{uthslate}\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\color{uthnavy}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\sectionmark}[1]{\markboth{Chương \thesection: #1}{}}
+\newcommand{\chaptersec}[2]{%
+  \clearpage
+  \section{#2}%
+  \sectionmark{#1}%
+}
+
+\newcommand{\secprefix}{CHƯƠNG}
+\titlecontents{section}[0pt]
+  {\addvspace{4pt}\bfseries\color{uthnavy}}
+  {\secprefix~\thecontentslabel.\enspace}
+  {}
+  {\titlerule*[0.5pc]{.}\contentspage}
+\titlecontents{subsection}[1.6em]
+  {\addvspace{1pt}}
+  {\contentslabel{2.4em}}
+  {\hspace*{-2.4em}}
+  {\titlerule*[0.5pc]{.}\contentspage}
+\titlecontents{figure}[3.4em]
+  {\addvspace{1pt}}
+  {\contentslabel{3.4em}}
+  {\hspace*{-3.4em}}
+  {\titlerule*[0.5pc]{.}\contentspage}
+\titlecontents{table}[3.4em]
+  {\addvspace{1pt}}
+  {\contentslabel{3.4em}}
+  {\hspace*{-3.4em}}
+  {\titlerule*[0.5pc]{.}\contentspage}
+\AtBeginDocument{%
+  \titlecontents{algorithm}[3.4em]
+    {\addvspace{1pt}}
+    {\contentslabel{3.4em}}
+    {\hspace*{-3.4em}}
+    {\titlerule*[0.5pc]{.}\contentspage}%
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Formal Theorem / Proposition environments
+\newtheorem{theorem}{Định lý}[section]
+\newtheorem{proposition}{Mệnh đề}[section]
+\newtheorem{definition}{Định nghĩa}[section]
+\renewcommand{\proofname}{Chứng minh}
+\numberwithin{equation}{section}
+\numberwithin{figure}{section}
+\numberwithin{table}{section}
+\numberwithin{algorithm}{section}
+\AtBeginDocument{%
+  \numberwithin{lstlisting}{section}%
+  \renewcommand{\theHfigure}{\thesection.\arabic{figure}}%
+  \renewcommand{\theHtable}{\thesection.\arabic{table}}%
+  \renewcommand{\theHalgorithm}{\thesection.\arabic{algorithm}}%
+  \renewcommand{\theHlstlisting}{\thesection.\arabic{lstlisting}}%
+}
+
+% Custom Callout Boxes (Unified Serif)
+\newtcolorbox{keyfinding}[1][Phát hiện kỹ thuật trọng tâm]{
+  enhanced,
+  breakable,
+  colback=uthbg,
+  colframe=uthblue,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title={\hypersetup{linkcolor=white,urlcolor=white,citecolor=white}#1},
+  boxrule=0.8pt,
+  arc=3pt,
+  left=9pt,right=9pt,top=7pt,bottom=7pt
+}
+
+\newtcolorbox{auditnote}[1][Kiểm toán \& Ràng buộc dữ liệu]{
+  enhanced,
+  breakable,
+  colback=uthbg,
+  colframe=uthteal,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title={\hypersetup{linkcolor=white,urlcolor=white,citecolor=white}#1},
+  boxrule=0.8pt,
+  arc=3pt,
+  left=9pt,right=9pt,top=7pt,bottom=7pt
+}
+
+\lstdefinestyle{jsonstyle}{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{uthbg},
+  frame=single,
+  rulecolor=\color{uthborder},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  xrightmargin=4pt
+}
+\lstset{style=jsonstyle}
+
+\begin{document}
+
+% ==============================================================================
+% TRANG BÌA (DOUBLE-FRAMED UTH COVER PAGE — INSIDE 3.0/2.0/2.5/2.5cm MARGINS)
+% ==============================================================================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[color=uthnavy, line width=1.8pt]
+      ($(current page.north west)+(2.5cm,-1.8cm)$)
+      rectangle
+      ($(current page.south east)+(-1.5cm,1.8cm)$);
+    \draw[color=uthblue, line width=0.7pt]
+      ($(current page.north west)+(2.65cm,-1.95cm)$)
+      rectangle
+      ($(current page.south east)+(-1.65cm,1.95cm)$);
+  \end{tikzpicture}
+
+  \setstretch{1.08}
+  \centering
+  \vspace*{0.15cm}
+  {\large\bfseries HO CHI MINH CITY UNIVERSITY OF TRANSPORT (UTH)\par}
+  {\normalsize\bfseries TRƯỜNG ĐẠI HỌC GIAO THÔNG VẬN TẢI TP. HỒ CHÍ MINH\par}
+  \vspace{0.20cm}
+  \includegraphics[width=3.1in,height=0.68in,keepaspectratio]{./media/uth_logo.png}\par
+  \vspace{0.22cm}
+  {\large\bfseries MÔN HỌC: XỬ LÝ ẢNH VÀ THỊ GIÁC MÁY TÍNH\par}
+  \vspace{0.10cm}
+  {\normalsize\bfseries Mã lớp học phần: 012012103603\par}
+  \vspace{0.12cm}
+  {\normalsize\color{uthslate}\bfseries TOPIC 11 --- BÁO CÁO ĐỒ ÁN MÔN HỌC\par}
+  \vspace{0.30cm}
+  \rule{0.92\textwidth}{1.4pt}\par
+  \vspace{0.26cm}
+  {\Large\bfseries\color{uthnavy} STABLE DIFFUSION-BASED SYNTHETIC FACIAL DATASET GENERATION FOR DEEPFAKE DETECTION\par}
+  \vspace{0.26cm}
+  \rule{0.92\textwidth}{1.4pt}\par
+  \vspace{0.36cm}
+  {\normalsize\bfseries Giảng viên hướng dẫn: TS. Nguyễn Thị Khánh Tiên\par}
+  \vspace{0.20cm}
+  {\large\bfseries NHÓM 4 (GROUP 4)\par}
+  \vspace{0.20cm}
+
+  {\centering
+    \renewcommand{\arraystretch}{1.15}
+    \small
+    \begin{tabularx}{0.92\textwidth}{@{}c l Y c c@{}}
+      \toprule
+      \textbf{STT} & \textbf{MSSV} & \textbf{Họ và tên} & \textbf{Lớp} & \textbf{Đóng góp} \\
+      \midrule
+      1 & 079204034414 & Lê Hoàng Tuấn & DA & 16,67\% \\
+      2 & 064206001079 & Nguyễn Trần Việt Nhật & DA & 16,67\% \\
+      3 & 075306005389 & Trần Thị Hạnh Nguyên & DA & 16,67\% \\
+      4 & 075206020430 & Lý Phúc Lâm & DA & 16,67\% \\
+      5 & 075206037500 & Nguyễn Anh Khôi & DA & 16,66\% \\
+      6 & 089206000860 & Thái Anh Lạc & DA & 16,66\% \\
+      \midrule
+      \multicolumn{4}{r}{\textbf{Tổng tỷ lệ đóng góp:}} & \textbf{100,00\%} \\
+      \bottomrule
+    \end{tabularx}
+  \par}
+
+  \vfill
+  {\normalsize\itshape TP. Hồ Chí Minh, tháng 12 năm 2026\par}
+  \vspace*{0.2cm}
+\end{titlepage}
+
+% ==============================================================================
+% PHẦN MỞ ĐẦU (ĐÁNH SỐ TRANG LA MÃ)
+% ==============================================================================
+\pagenumbering{roman}
+\clearpage
+\phantomsection
+\markboth{Tóm tắt}{Tóm tắt}
+
+\section*{TÓM TẮT}
+\addcontentsline{toc}{section}{TÓM TẮT}
+
+Báo cáo trình bày toàn diện quá trình thiết kế, hình thức hóa toán học, triển khai hệ thống phần mềm, kiểm toán chất lượng đa tầng và đánh giá thực nghiệm bộ dữ liệu khuôn mặt giả tổng hợp bằng mô hình khuếch tán tiềm ẩn (\emph{Latent Diffusion Models}) phục vụ bài toán phát hiện Deepfake theo định hướng lấy dữ liệu làm trung tâm (\emph{Dataset-First}). Toàn bộ luận điểm, phương trình, thuật toán và số liệu đều được đối chiếu trực tiếp từ mã nguồn \path{src/}, tệp cấu hình YAML \path{configs/}, manifest JSONL \path{data/}, nhật ký thực nghiệm \path{experiments/logs/} và hệ thống báo cáo kiểm toán chuyên sâu \path{docs/reports/} của Nhóm 4.
+
+Từ kho nền tảng gồm \textbf{4.000 ảnh chân dung thật} (2.000 ảnh FFHQ và 2.000 ảnh CelebA-HQ), nhóm thiết lập quy tắc phân tách độc lập danh tính (\emph{identity-disjoint}) theo \texttt{source\_real\_id}, chia thành \textbf{2.813 ảnh huấn luyện}, \textbf{598 ảnh kiểm định} và \textbf{589 ảnh kiểm thử}. Hệ thống vận hành song song hai động cơ khuếch tán bổ trợ trên ba tác vụ (\texttt{Text-to-Image}, \texttt{Image-to-Image} và \texttt{Facial Inpainting}): \textbf{Stable Diffusion v1.5 Base} (tổng hợp nội miền kết hợp làm mịn biên \emph{Soft-Mask Feathering}) và \textbf{RealisticVision v5.1} (tổng hợp siêu thực phục vụ thử nghiệm đối kháng ngoại miền và thích nghi đa động cơ), tạo ra tổng cộng \textbf{12.545 ảnh giả thô} (6.545 ảnh SD 1.5 và 6.000 ảnh RV5.1). Qua bộ lọc đa tầng \texttt{ImageCurationGate} kết hợp kiểm toán thích ứng theo chế độ (độ nét Laplacian tuyến tính hiệu chỉnh tại phân vị $q=0{,}05$, bộ dò YuNet/Haar, kiểm tra cặp mắt, phổ tần số cao vùng má Cheek 2D-FFT, độ lệch màu CIELab $\Delta E$, tương quan cấu trúc, độ gián đoạn đường ghép biên, CLIP ViT-B/32, SHA-256 và Perceptual dHash), manifest sản xuất giữ lại \textbf{5.285/6.545 (80,75\%)} ảnh SD 1.5 sạch và \textbf{5.502/6.000 (91,70\%)} ảnh RV5.1 sạch, tương ứng \textbf{10.787 ảnh giả sạch} (hoặc \textbf{10.836/12.545 = 86,38\%} khi rà soát đồng nhất toàn kho bằng bộ tham số hiệu chỉnh).
+
+Trên miền SD 1.5, mô hình cơ sở $M_0$ (Linear Probe gồm 1.153 tham số trên xương sống DINOv2 ViT-S/14 cố định) bộc lộ điểm mù nghiêm trọng trước ảnh làm mịn biên mềm trên \textbf{Challenge Vault (184 ảnh)}, chỉ đạt \textbf{8,70\% Fake Recall} (tỷ lệ bỏ lọt \textbf{91,30\%}). Quy trình \textbf{học chủ động đóng vòng hai lượt} (\texttt{CalibratedHardMiner} với hiệu chuẩn nhiệt độ L-BFGS $T_1 = 3{,}5048$, $T_2 = 2{,}4273$, \texttt{AdaptiveBudgetController} và \texttt{PromptGrammarEngine}) khai thác được \textbf{610 mẫu khó} (529 mẫu âm tính giả và 81 mẫu bất định quanh ngưỡng $|P_{\text{cal}} - 0{,}50| \le 0{,}10$); trong đó 518 mẫu được bổ sung vào huấn luyện và 92 mẫu được ghép với 92 ảnh thật thành Challenge Vault. Khi mở khóa tinh chỉnh duy nhất tầng cuối \texttt{Block 11} cùng đầu phân loại (\textbf{1.777.153/22.057.729 = 8,06\%} tham số), Fake Recall trên Challenge Vault vọt lên \textbf{94,57\%} ($M_1$), \textbf{98,91\%} ($M_2$ khởi tạo lại) và \textbf{90,22\%} ($M_2^*$ khởi tạo ấm, ROC-AUC \textbf{0,9902}, Precision \textbf{96,51\%}). Tiếp theo, nhóm dùng $M_2^*$ lập hồ sơ điểm mù ngoại miền trên 6.000 ảnh RV5.1 ở chuẩn $512 \to 504$\,px (ghi nhận 2.119 ca lọt lưới chỉ để quan sát), cách ly triệt để 601 ảnh trùng danh tính tập kiểm thử sang \path{unseen_rv51_test.jsonl} (1.190 ảnh) và 578 ảnh trùng danh tính tập kiểm định sang \path{D3_clean/val.jsonl} (1.176 ảnh), trước khi xây dựng tập huấn luyện cân bằng 1:1 \path{D3_clean/train.jsonl} (5.626 ảnh).
+
+Kế thừa trọng số từ $M_2^*$, mô hình \textbf{Champion $M_3$} đạt \textbf{93,51\% Fake Recall} và \textbf{0,9859 ROC-AUC} trên Unseen RV5.1 (tỷ lệ bỏ lọt giảm từ 50,42\% xuống \textbf{6,49\%}), đạt \textbf{95,00\%} trên toàn bộ 6.000 ảnh RV5.1, đồng thời bảo toàn \textbf{92,39\%} trên Challenge Vault và \textbf{70,24\%} trên Master Frozen Test. Trên \textbf{Universal Benchmark 20.400 ảnh} (34 thuật toán thuộc 8 họ công nghệ), sau khi khắc phục lỗi nén $224\times224$ về đúng chuẩn nội suy LANCZOS $512\to504$\,px, $M_3$ dẫn đầu với \textbf{27,28\% Fake Recall} (tăng $4{,}97\times$ so với 5,49\% ở 224\,px), \textbf{60,43\% Accuracy}, \textbf{80,92\% Precision}, \textbf{40,81\% F1-Score}, \textbf{0,6958 ROC-AUC}, \textbf{0,6757 PR-AUC} và \textbf{0,3663 Brier Score} với Real Specificity đạt \textbf{93,57\%}. Báo cáo cũng phân tích trung thực giới hạn khái quát hóa trên ảnh trích từ video nén $256\times256$ (Face Swapping 11,11\% và Reenactment 16,64\%), cơ chế suy hao phổ tần của mặt nạ smoothstep 29--36\,px, cùng giải pháp đóng gói gồm 5 Jupyter Notebooks, giao diện \textbf{Streamlit Hybrid Studio v2} (suy luận detector 70 ms/ảnh, toàn trình X-Ray 519 ms/ảnh) và \textbf{269 kiểm thử tự động} đạt 100\%.
+
+\clearpage
+\phantomsection
+\section*{ABSTRACT}
+\addcontentsline{toc}{section}{ABSTRACT}
+\markboth{Abstract}{Abstract}
+
+This monograph presents an end-to-end mathematical, algorithmic, and forensic investigation of a \emph{Dataset-First} synthetic facial data generation and deepfake detection framework powered by dual-engine Latent Diffusion Models. Starting from 4,000 identity-disjoint real portraits (2,000 FFHQ and 2,000 CelebA-HQ partitioned into 2,813 train, 598 validation, and 589 test identities), we synthesize 12,545 raw fake images across \texttt{Text2Img}, \texttt{Img2Img}, and \texttt{Facial Inpainting} using Stable Diffusion v1.5 (6,545 images) and RealisticVision v5.1 (6,000 images). A three-tier mode-aware \texttt{ImageCurationGate} retains 10,787 production-clean images (10,836 or 86.38\% under unified extended re-audit). Two rounds of closed-loop calibrated active learning (\texttt{CalibratedHardMiner} with L-BFGS temperature scaling, \texttt{AdaptiveBudgetController}, and \texttt{PromptGrammarEngine}) mine 610 hard samples, elevating Challenge Vault Fake Recall from 8.70\% ($M_0$) to 90.22\% ($M_2^*$, ROC-AUC 0.9902, Precision 96.51\%). After strict zero-leakage identity isolation, fine-tuning only Block 11 and the linear head (1,777,153 or 8.06\% of 22,057,729 parameters in DINOv2 ViT-S/14) yields Champion $M_3$, achieving 93.51\% Fake Recall (0.9859 ROC-AUC) on Unseen RV5.1, 92.39\% on Challenge Vault, and leading zero-shot performance on the 20,400-image Universal Benchmark (27.28\% Fake Recall, 0.6958 ROC-AUC, 0.3663 Brier Score, 93.57\% Real Specificity at $512\to504$\,px LANCZOS). All components are verified by 269 automated tests (87 smoke tests) and deployed in Streamlit Hybrid Studio v2.
+
+\clearpage
+\phantomsection
+\section*{DANH MỤC KÝ HIỆU VÀ TỪ VIẾT TẮT}
+\addcontentsline{toc}{section}{DANH MỤC KÝ HIỆU VÀ TỪ VIẾT TẮT}
+\markboth{Danh mục ký hiệu và từ viết tắt}{Danh mục ký hiệu và từ viết tắt}
+
+\begin{center}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{4.2cm} Y@{}}
+    \toprule
+    \textbf{Ký hiệu / Thuật ngữ} & \textbf{Ý nghĩa kỹ thuật và đơn vị} \\
+    \midrule
+    $I_{\text{real}}, I_{\text{fake}}, I_{\text{out}}$ & Ảnh thật nguồn, ảnh giả sinh từ bộ giải khuếch tán và ảnh hòa trộn, thuộc $[0,1]^{H\times W\times 3}$. \\
+    $M_{\text{ellipse}}, m_{\text{bin}}, m_{\text{soft}}$ & Mặt nạ elip giải phẫu, mặt nạ nhị phân hóa cho UNet 9 kênh và mặt nạ mềm Gaussian + Smoothstep $S(m)=3m^2-2m^3$. \\
+    $\sigma_X, r$ & Độ lệch chuẩn Gaussian ($\sigma_X = r/2 \in [9{,}0;\, 10{,}0]$\,px) và bán kính làm mịn (\texttt{blur\_radius} $\in \{18, 20\}$). \\
+    $z_0, z_t, \epsilon_\theta, \gamma, s$ & Biểu diễn latent $(4,64,64)$, bước nhiễu $t$, mạng UNet, hệ số Guidance Scale ($\gamma$) và Img2Img Strength ($s$). \\
+    $\bar{\alpha}_t, t_{\text{start}}$ & Tích lũy hệ số giữ tín hiệu tại bước $t$ và bước khởi phát SDEdit $t_{\text{start}} = \text{timesteps}[N - \lfloor s \cdot N \rfloor]$ theo lịch Karras. \\
+    $\operatorname{LapVar}, R_{\text{HF}}$ & Phương sai Laplacian chuẩn hóa $1000\cdot\operatorname{Var}(L*Y)$ và tỷ lệ năng lượng phổ tần số cao vùng má Cheek 2D-FFT. \\
+    $\Delta E_{ab}^*, \operatorname{SeamDiff}, d_{\text{H}}$ & Sắc sai tri giác CIELab, bước nhảy gradient đường ghép biên và khoảng cách Hamming 64-bit Perceptual dHash. \\
+    $T^*, \hat{p}_T(x), P_{\text{cal}}$ & Nhiệt độ hiệu chuẩn L-BFGS trong \texttt{TemperatureScaler} và xác suất hiệu chuẩn $\hat{p}_T(x) = P_{\text{cal}} = \sigma(z/T^*)$. \\
+    $\phi(x) \in \mathbb{R}^{384}, h_{\text{manifold}}$ & Vector nhúng \texttt{[CLS]} chuẩn hóa $L_2$ của DINOv2 ViT-S/14 và điểm độ khó $k$-NN ($k=5$) trên đa tạp ảnh thật. \\
+    $w_{\text{hard}}, \tau, \eta_t$ & Trọng số phạt mẫu khó trong Weighted BCE, ngưỡng quyết định nhị phân (mặc định $0{,}50$) và tốc độ học tại epoch $t$. \\
+    $\tau_{\text{prompt}}, \epsilon_{\text{floor}}, \beta_{\text{exp}}$ & Nhiệt độ Softmax của \texttt{PromptGrammarEngine} ($0{,}70$), sàn khám phá từ khóa ($0{,}15$) và sàn khám phá vùng mặt ($0{,}20$). \\
+    $D_0, D_1, D_2, D_3$ & Bốn phiên bản tập dữ liệu qua các mốc Baseline ($D_0$), Active Learning ($D_1, D_2$) và Dual-Engine sạch ($D_3$). \\
+    $M_0, M_1, M_2, M_2^*, M_3$ & Năm thế hệ detector: Linear Probe ($M_0$), AL R1 ($M_1$), Cold-Start ($M_2$), Warm-Start ($M_2^*$) và Champion ($M_3$). \\
+    AL / OOD / XAI & Active Learning / Out-of-Distribution / Explainable AI. \\
+    FPR / TPR / ECE / BS & False Positive Rate / True Positive Rate (Recall) / Expected Calibration Error / Brier Score. \\
+    \bottomrule
+  \end{tabularx}
+\end{center}
+
+{\setlength{\parskip}{0pt}\setstretch{1.02}\small
+\makeatletter
+\let\orig@mkboth\@mkboth
+\renewcommand{\@mkboth}[2]{}
+\makeatother
+\clearpage
+\phantomsection
+\renewcommand{\secprefix}{CHƯƠNG}
+\markboth{Mục lục}{Mục lục}
+\tableofcontents
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{DANH MỤC HÌNH}
+\markboth{Danh mục hình}{Danh mục hình}
+\listoffigures
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{DANH MỤC BẢNG}
+\markboth{Danh mục bảng}{Danh mục bảng}
+\listoftables
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{DANH MỤC THUẬT TOÁN}
+\markboth{Danh mục thuật toán}{Danh mục thuật toán}
+\listofalgorithms
+\makeatletter
+\let\@mkboth\orig@mkboth
+\makeatother
+}
+\clearpage
+
+% ==============================================================================
+% CHƯƠNG 1 -- 13 (MODULAR CHAPTERS)
+% ==============================================================================
+\pagenumbering{arabic}
+
+\input{chapters/ch01}
+\input{chapters/ch02}
+\input{chapters/ch03}
+\input{chapters/ch04}
+\input{chapters/ch05}
+\input{chapters/ch06}
+\input{chapters/ch07}
+\input{chapters/ch08}
+\input{chapters/ch09}
+\input{chapters/ch10}
+\input{chapters/ch11}
+\input{chapters/ch12}
+\input{chapters/ch13}
+
+% ==============================================================================
+% TÀI LIỆU THAM KHẢO
+% ==============================================================================
+\clearpage
+\phantomsection
+\section*{TÀI LIỆU THAM KHẢO}
+\addcontentsline{toc}{section}{TÀI LIỆU THAM KHẢO}
+\markboth{Tài liệu tham khảo}{Tài liệu tham khảo}
+
+\begingroup
+\renewcommand{\section}[2]{}
+\makeatletter
+\renewcommand{\@mkboth}[2]{}
+\makeatother
+\small\setstretch{1.10}
+\begin{thebibliography}{30}
+  \setlength{\itemsep}{2pt}
+  \setlength{\parsep}{0pt}
+  \bibitem{ho2020ddpm} Ho, J., Jain, A., \& Abbeel, P. (2020). \emph{Denoising Diffusion Probabilistic Models}. Advances in Neural Information Processing Systems (NeurIPS), 33, pp. 6840--6851.
+  \bibitem{song2021ddim} Song, J., Meng, C., \& Ermon, S. (2021). \emph{Denoising Diffusion Implicit Models}. International Conference on Learning Representations (ICLR).
+  \bibitem{rombach2022ldm} Rombach, R., Blattmann, A., Lorenz, D., Esser, P., \& Ommer, B. (2022). \emph{High-Resolution Image Synthesis with Latent Diffusion Models}. CVPR 2022, pp. 10684--10695.
+  \bibitem{lu2022dpmsolver} Lu, C., Zhou, Y., Bao, F., Chen, J., Li, C., \& Zhu, J. (2022). \emph{DPM-Solver++: Fast Solver for Guided Sampling of Diffusion Probabilistic Models}. arXiv:2211.01095.
+  \bibitem{ho2022cfg} Ho, J., \& Salimans, T. (2022). \emph{Classifier-Free Diffusion Guidance}. NeurIPS Workshop / arXiv:2207.12598.
+  \bibitem{meng2022sdedit} Meng, C., He, Y., Song, Y., Song, J., Wu, J., Zhu, J.-Y., \& Ermon, S. (2022). \emph{SDEdit: Guided Image Synthesis and Editing with Stochastic Differential Equations}. ICLR 2022.
+  \bibitem{dosovitskiy2021vit} Dosovitskiy, A., Beyer, L., Kolesnikov, A., et al. (2021). \emph{An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale}. ICLR 2021.
+  \bibitem{caron2021dino} Caron, M., Touvron, H., Misra, I., et al. (2021). \emph{Emerging Properties in Self-Supervised Vision Transformers}. ICCV 2021, pp. 9650--9660.
+  \bibitem{oquab2024dinov2} Oquab, M., Darcet, T., Moutakanni, T., et al. (2024). \emph{DINOv2: Learning Robust Visual Features without Supervision}. TMLR. Backbone: \path{facebook/dinov2-small} (ViT-S/14).
+  \bibitem{darcet2024registers} Darcet, T., Oquab, M., Mairal, J., \& Bojanowski, P. (2024). \emph{Vision Transformers Need Registers}. ICLR 2024.
+  \bibitem{radford2021clip} Radford, A., Kim, J. W., Hallacy, C., et al. (2021). \emph{Learning Transferable Visual Models From Natural Language Supervision} (CLIP \path{openai/clip-vit-base-patch32}). ICML 2021.
+  \bibitem{ojha2023ufd} Ojha, U., Li, Y., \& Lee, Y. J. (2023). \emph{Towards Universal Fake Image Detectors that Generalize Across Generative Models}. CVPR 2023, pp. 24480--24489.
+  \bibitem{wang2023dire} Wang, Z., Bao, J., Zhou, W., Wang, W., Hu, H., Chen, H., \& Li, H. (2023). \emph{DIRE for Diffusion-Generated Image Detection}. ICCV 2023, pp. 22445--22455.
+  \bibitem{karras2019ffhq} Karras, T., Laine, S., \& Aila, T. (2019). \emph{A Style-Based Generator Architecture for Generative Adversarial Networks} (FFHQ). CVPR 2019, pp. 4401--4410.
+  \bibitem{karras2018celebahq} Karras, T., Aila, T., Laine, S., \& Lehtinen, J. (2018). \emph{Progressive Growing of GANs for Improved Quality, Stability, and Variation} (CelebA-HQ). ICLR 2018.
+  \bibitem{karras2020stylegan2} Karras, T., Laine, S., Aittala, M., Hellsten, J., Lehtinen, J., \& Aila, T. (2020). \emph{Analyzing and Improving the Image Quality of StyleGAN}. CVPR 2020, pp. 8110--8119.
+  \bibitem{karras2021stylegan3} Karras, T., Aittala, M., Laine, S., et al. (2021). \emph{Alias-Free Generative Adversarial Networks} (StyleGAN3). NeurIPS 2021.
+  \bibitem{peebles2023dit} Peebles, W., \& Xie, S. (2023). \emph{Scalable Diffusion Models with Transformers} (DiT). ICCV 2023, pp. 4195--4205.
+  \bibitem{chen2024pixart} Chen, J., Yu, J., Ge, C., et al. (2024). \emph{PixArt-$\alpha$: Fast Training of Diffusion Transformer for Photorealistic Text-to-Image Synthesis}. ICLR 2024.
+  \bibitem{rossler2019ffpp} Rössler, A., Cozzolino, D., Verdoliva, L., Riess, C., Thies, J., \& Nießner, M. (2019). \emph{FaceForensics++: Learning to Detect Manipulated Facial Images}. ICCV 2019, pp. 1--11.
+  \bibitem{guo2017calibration} Guo, C., Pleiss, G., Sun, Y., \& Weinberger, K. Q. (2017). \emph{On Calibration of Modern Neural Networks} (Temperature Scaling). ICML 2017, pp. 1321--1330.
+  \bibitem{naeini2015ece} Naeini, M. P., Cooper, G. F., \& Hauskrecht, M. (2015). \emph{Obtaining Well Calibrated Probabilities Using Bayesian Binning} (ECE). AAAI 2015, pp. 2901--2907.
+  \bibitem{brier1950verification} Brier, G. W. (1950). \emph{Verification of forecasts expressed in terms of probability}. Monthly Weather Review, 78(1), pp. 1--3.
+  \bibitem{loshchilov2019adamw} Loshchilov, I., \& Hutter, F. (2019). \emph{Decoupled Weight Decay Regularization} (AdamW). ICLR 2019.
+  \bibitem{loshchilov2017sgdr} Loshchilov, I., \& Hutter, F. (2017). \emph{SGDR: Stochastic Gradient Descent with Warm Restarts} (Cosine Annealing). ICLR 2017.
+  \bibitem{wu2023yunet} Wu, W., Peng, H., \& Yu, S. (2023). \emph{YuNet: A Tiny Millisecond-level Face Detector}. Machine Intelligence Research, 20, pp. 656--665 (\path{face_detection_yunet_2023mar.onnx}).
+  \bibitem{settles2009al} Settles, B. (2009). \emph{Active Learning Literature Survey}. Computer Sciences Technical Report 1648, University of Wisconsin--Madison.
+  \bibitem{frameworks2024} PyTorch, HuggingFace Diffusers, OpenCV, \& Streamlit Official API Documentation. Available at: \url{https://pytorch.org/docs/}, \url{https://huggingface.co/docs/diffusers/}, \url{https://docs.opencv.org/}, \url{https://docs.streamlit.io/}.
+\end{thebibliography}
+\endgroup
+
+% ==============================================================================
+% PHỤ LỤC
+% ==============================================================================
+\appendix
+\addtocontents{toc}{\protect\renewcommand{\protect\secprefix}{PHỤ LỤC}}
+\renewcommand{\lstlistingname}{Tệp cấu hình}
+\titleformat{\section}[display]
+  {\thispagestyle{plain}\raggedright}
+  {\large\bfseries\color{uthblue}\MakeUppercase{Phụ lục \thesection}}
+  {4pt}
+  {\Large\bfseries\color{uthnavy}}
+  [\vspace{4pt}{\color{uthnavy}\titlerule[0.8pt]}]
+\renewcommand{\sectionmark}[1]{\markboth{Phụ lục \thesection: #1}{}}
+\input{chapters/appendix}
+
+\end{document}

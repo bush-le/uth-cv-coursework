@@ -1,0 +1,95 @@
+\chaptersec{Đào tạo Champion \texorpdfstring{$M_3$}{M3} và Quadruple Vault}{ĐÀO TẠO ĐỘNG CƠ CHAMPION \texorpdfstring{$M_3$}{M3} VÀ ĐỐI CHỨNG QUADRUPLE VAULT}
+\label{sec:ch9}
+
+\subsection{Chiến lược huấn luyện ổn định AMP và khắc phục phân kỳ Epoch 5}
+
+Một phát hiện cốt lõi từ báo cáo kiểm toán kiến trúc (\path{DETECTOR_ARCHITECTURE_AND_TRAINING_AUDIT.md}) là hiện tượng \textbf{phân kỳ tập kiểm định} (\emph{validation divergence}) ở cuối chu kỳ huấn luyện trên các mô hình tiền kiểm $M_1$ và $M_2$:
+\begin{itemize}[leftmargin=1.4em]
+  \item Ở $M_1$, Val Loss đạt cực tiểu $0{,}2981$ tại Epoch 2 nhưng tăng vọt $+75\%$ lên $0{,}5217$ ở Epoch 5 (trong khi Train Loss giảm xuống $0{,}0478$), kéo Fake Recall tụt từ $70{,}35\%$ xuống $67{,}34\%$.
+  \item Ở $M_2$, Val Loss đạt $0{,}3006$ tại Epoch 4 rồi nhảy $+92\%$ lên $0{,}5785$ ở Epoch 5, làm Fake Recall trên tập kiểm định sụt tới $-20{,}6$ điểm phần trăm (từ $89{,}95\%$ xuống $69{,}35\%$).
+\end{itemize}
+
+Ba nguyên nhân kỹ thuật trực tiếp dẫn đến hiện tượng này đã được xác định và xử lý triệt để khi thiết kế động cơ huấn luyện cho \textbf{Champion $M_3$} trên tập sạch \texttt{D3\_clean}:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Chuẩn hóa phân phối đầu vào ImageNet}: Trong các bản đầu, tensor $[0, 1]$ bị đưa thẳng vào DINOv2 mà thiếu trừ trung bình và chia độ lệch chuẩn ImageNet ($\mu = [0{,}485, 0{,}456, 0{,}406],\, \sigma = [0{,}229, 0{,}224, 0{,}225]$), gây méo biểu diễn đặc trưng tới $22\%$ (độ tương đồng cosine $\approx 0{,}78$). $M_3$ chuẩn hóa đồng nhất ngay trong tiền xử lý.
+  \item \textbf{Chuyển sang độ chính xác hỗn hợp có kiểm soát (\texttt{AMP} + \texttt{clip\_grad\_norm})}: Trên kiến trúc Ampere (RTX 3050 Laptop 4 GB VRAM), phép nhân $Q K^\top$ kích thước $1.297 \times 1.297$ ở độ phân giải $504 \times 504$ dễ mất ổn định khi kết hợp lr lớn ở cuối chu kỳ. Cấu hình \path{configs/detector_training.yaml} (Phụ lục~\ref{app:configs}) quy định \texttt{bfloat16} cho các vòng Active Learning (\path{train_image_detector.py}, \path{train_m2_refined.py}); trong khi đó, kịch bản huấn luyện chuyên biệt cho Champion $M_3$ (\path{scripts/train_m3_dual_engine.py}) sử dụng \texttt{torch.amp.autocast("cuda")} (FP16) cùng \texttt{GradScaler("cuda")}, kết hợp cắt chuẩn gradient \texttt{clip\_grad\_norm=1.0} và \texttt{dropout=0.3}.
+  \item \textbf{Khởi tạo ấm có kiểm soát và mở khóa đúng 1 khối (\texttt{Block 11})}: Thay vì mở khóa 2 khối ($3{,}55$ triệu tham số dễ ghi nhớ nhiễu cá biệt trên ít mẫu khó) hoặc gọi nhầm \texttt{unfreeze\_last\_n\_blocks = 0} (vốn rơi vào nhánh \texttt{else} làm mở khóa toàn bộ $22{,}06$ triệu tham số trong mã cũ), $M_3$ kế thừa trực tiếp trọng số từ $M_2^*$ với bộ tối ưu AdamW~\cite{loshchilov2019adamw} (\texttt{lr=3e-5}, \texttt{backbone\_lr=3e-6}, trọng số mẫu khó $1{,}10$), lịch trình Cosine Annealing~\cite{loshchilov2017sgdr} ($T_{\max}=6$), chỉ tinh chỉnh \textbf{1.777.153 tham số} (\texttt{Block 11} + \texttt{LayerNorm} + \texttt{Head}), chọn checkpoint tốt nhất dựa trên Val ROC-AUC (Hình~\ref{fig:m3_convergence}).
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig24_m3_convergence.pdf}
+  \caption[Đường cong hội tụ huấn luyện của Champion $M_3$ trên tập D3\_clean]{Đường cong hội tụ huấn luyện của mô hình Champion $M_3$ trên tập sạch \texttt{D3\_clean} (5.626 ảnh cân bằng 1:1): mất mát giảm đều đặn và ổn định trên cả tập Train lẫn Validation nhờ FP16 AMP + \texttt{GradScaler}, chuẩn hóa ImageNet và \texttt{clip\_grad\_norm=1.0}}
+  \label{fig:m3_convergence}
+\end{figure}
+
+Bảng~\ref{tab:m3_epoch_history} ghi nhận lịch sử huấn luyện đầy đủ 6 epoch của Champion $M_3$ (tổng thời gian $1.493{,}01$ giây $\approx 24{,}88$ phút trên GPU RTX 3050), cho thấy Val Loss giảm bền vững từ $0{,}2868$ xuống $0{,}1784$--$0{,}1886$ và Val ROC-AUC đạt đỉnh $0{,}9881$ tại Epoch 6, chấm dứt hoàn toàn hiện tượng phân kỳ cuối chu kỳ của $M_1$ ($+75\%$ Val Loss ở Epoch 5) và $M_2$ ($+92\%$ Val Loss ở Epoch 5).
+
+\begin{table}[htbp]
+  \centering
+  \caption[Lịch sử hội tụ 6 epoch của Champion $M_3$ trên tập D3\_clean]{Lịch sử hội tụ 6 epoch của Champion $M_3$ trên tập \texttt{D3\_clean} (\texttt{m3\_training\_evaluation\_summary.json}, tổng thời gian 1.493,01 giây)}
+  \label{tab:m3_epoch_history}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c c c c c Y@{}}
+    \toprule
+    \textbf{Epoch} & \textbf{Train Loss} & \textbf{Val Loss} & \textbf{Val ROC-AUC} & \textbf{Val Accuracy} & \textbf{Ghi chú hội tụ} \\
+    \midrule
+    1 & 0,2320 & 0,2868 & 0,9733 & 91,33\% & Khởi tạo ấm từ $M_2^*$, thích nghi nhanh miền RV5.1 \\
+    2 & 0,1485 & 0,2253 & 0,9809 & 93,20\% & Giảm đồng thời cả Train Loss và Val Loss \\
+    3 & 0,1163 & 0,2504 & 0,9835 & 92,43\% & Dao động nhẹ Val Loss nhưng AUC tiếp tục tăng \\
+    4 & 0,1031 & 0,1897 & 0,9867 & 94,05\% & Vượt ngưỡng 94\% Val Accuracy \\
+    5 & 0,0898 & \textbf{0,1784} & 0,9880 & \textbf{94,30\%} & Val Loss đạt cực tiểu tại Epoch 5 \\
+    \textbf{6} & \textbf{0,0849} & 0,1886 & \textbf{0,9881} & 93,96\% & \textbf{Best Checkpoint (\texttt{best\_val\_auc = 0{,}9881})} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{Đối chiếu toàn diện 5 mô hình trên Quadruple Vault}
+
+Để đánh giá công bằng sự tiến hóa từ cơ sở $M_0$ đến $M_3$ trên cả miền nội tại lẫn ngoại miền, Bảng~\ref{tab:quad_vault_5models} và Hình~\ref{fig:quad_vault_5models} đối chiếu cả năm mô hình trên bốn kho kiểm thử độc lập (\emph{Quadruple Vault}): \textbf{Master Frozen Test}, \textbf{Challenge Vault (184 ảnh)}, \textbf{Unseen RV5.1 (1.190 ảnh)} và toàn kho \textbf{Full 6.000 RV5.1}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh đầy đủ 5 thế hệ mô hình ($M_0 \to M_1 \to M_2 \to M_2^* \to M_3$) trên Quadruple Vault (Fake Recall / ROC-AUC / Accuracy / Precision)}
+  \label{tab:quad_vault_5models}
+  \renewcommand{\arraystretch}{1.18}
+  \scriptsize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{@{}L{2.0cm} Y L{2.75cm} L{2.75cm} L{2.75cm} L{1.5cm}@{}}
+    \toprule
+    \textbf{Mô hình} & \textbf{Cấu hình \& Tập} & \textbf{Master Frozen Test (1.177)} & \textbf{Challenge Vault (184)} & \textbf{Unseen RV5.1 (1.190)} & \textbf{Full RV5.1 (6K)} \\
+    \midrule
+    $M_0$ (Baseline) & Linear Probe (1.153), $D_0$ & 51,19\% (AUC 0,9034, Acc 75,28\%, Prec \textbf{98,69\%}) & 8,70\% (AUC 0,8757, Acc 54,35\%, Prec \textbf{100,00\%}) & 60,57\% (AUC 0,9041, Acc 79,75\%, Prec \textbf{98,91\%}) & 72,58\% \\
+    $M_1$ (Active R1) & Block 11 (1,78M), $D_1$ & \textbf{75,17\%} (AUC 0,9077, Acc 82,07\%, Prec 87,18\%) & 94,57\% (AUC 0,9823, Acc 91,85\%, Prec 89,69\%) & 80,70\% (AUC 0,9274, Acc 84,79\%, Prec 88,18\%) & 85,28\% \\
+    $M_2$ (Cold-Start) & Block 11 (re-init), $D_2$ & 70,58\% (AUC \textbf{0,9279}, Acc \textbf{83,09\%}, Prec 94,10\%) & \textbf{98,91\%} (AUC \textbf{0,9979}, Acc \textbf{97,83\%}, Prec 96,81\%) & 70,05\% (AUC 0,9159, Acc 82,69\%, Prec 94,18\%) & 79,27\% \\
+    $M_2^*$ (Warm-Start) & Block 11 (warm-init), $D_2$ & 56,29\% (AUC 0,9153, Acc 76,98\%, Prec 95,94\%) & 90,22\% (AUC 0,9902, Acc 93,48\%, Prec 96,51\%) & 49,58\% (AUC 0,8989, Acc 73,36\%, Prec 95,51\%) & 64,68\% \\
+    \textbf{$M_3$ (Champion)} & \textbf{Block 11 (warm $M_2^*$), \texttt{D3\_clean}} & 70,24\% (AUC 0,9099, Acc \textbf{83,09\%}, Prec 94,51\%) & 92,39\% (AUC 0,9884, Acc 94,57\%, Prec 96,59\%) & \textbf{93,51\%} (AUC \textbf{0,9859}, Acc \textbf{94,71\%}, Prec 95,90\%) & \textbf{95,00\%} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Các con số trong Bảng~\ref{tab:quad_vault_5models} cho thấy bước nhảy vọt mang tính quyết định của $M_3$:
+\begin{itemize}[leftmargin=1.4em]
+  \item Trên \textbf{Unseen RV5.1 (1.190 ảnh)} --- tập kiểm thử siêu thực hoàn toàn chưa từng thấy danh tính trong huấn luyện --- tỷ lệ bỏ lọt (\emph{Bypass Rate}) giảm từ \textbf{50,42\%} ở $M_2^*$ xuống chỉ còn \textbf{6,49\%} ở $M_3$, tương ứng \textbf{Fake Recall đạt 93,51\%} và \textbf{ROC-AUC đạt 0,9859}.
+  \item Trên toàn bộ \textbf{6.000 ảnh RV5.1}, $M_3$ đạt \textbf{95,00\% Fake Recall}.
+  \item Quan trọng không kém, $M_3$ không bị hiện tượng ``quên thảm họa'' (\emph{catastrophic forgetting}) miền cũ: mô hình tiếp tục bảo toàn \textbf{92,39\% Fake Recall} trên Challenge Vault (tăng $+2{,}17$ điểm phần trăm so với $M_2^*$) và đạt \textbf{70,24\%} trên Master Frozen Test.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig23_quad_vault_5models.pdf}
+  \caption[Đối chiếu hiệu năng 5 thế hệ mô hình trên các kho kiểm thử độc lập]{Đối chiếu hiệu năng 5 thế hệ mô hình ($M_0, M_1, M_2, M_2^*, M_3$) trên các kho kiểm thử độc lập, minh họa sự hội tụ toàn diện của Champion $M_3$ trên cả SD 1.5 lẫn RealisticVision v5.1}
+  \label{fig:quad_vault_5models}
+\end{figure}
+
+Hình~\ref{fig:m3_live_inference} minh họa kết quả suy luận trực tiếp của Champion $M_3$ trên các cặp ảnh thật và ảnh giả RV5.1 chưa từng thấy, cho thấy sự tách biệt rõ rệt về điểm xác suất đầu ra giữa hai lớp.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig25_m3_live_inference.jpg}
+  \caption{Minh họa suy luận trực tiếp của Champion $M_3$ trên các mẫu Unseen RV5.1 và ảnh thật đối chứng}
+  \label{fig:m3_live_inference}
+\end{figure}
+
+\FloatBarrier

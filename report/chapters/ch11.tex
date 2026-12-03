@@ -1,0 +1,116 @@
+\chaptersec{Kiến trúc DINOv2 ViT-S/14 và Khả năng diễn giải (XAI)}{GIẢI PHẪU KIẾN TRÚC DINOV2 ViT-S/14, ĐỘ PHỨC TẠP VÀ KHẢ NĂNG DIỄN GIẢI (XAI)}
+\label{sec:ch11}
+
+\subsection{Phân rã chính xác 22.057.729 tham số và sơ đồ luồng tensor}
+
+Bộ phát hiện hình ảnh \texttt{DeepfakeImageDetector} (\path{src/models/detector/image_detector.py}) phát triển trên nền tảng kiến trúc Vision Transformer (ViT)~\cite{dosovitskiy2021vit} và họ tự giám sát DINO~\cite{caron2021dino}, sử dụng xương sống \textbf{DINOv2 ViT-S/14} (\path{facebook/dinov2-small})~\cite{oquab2024dinov2} (tham chiếu mở rộng cơ chế register tokens trong~\cite{darcet2024registers}) với chiều ẩn $d = 384$, $H = 6$ đầu chú ý (\emph{attention heads}, mỗi đầu có chiều $d_h = 64$), hệ số mở rộng MLP $4d = 1.536$ và 12 khối Transformer Encoder. Bảng~\ref{tab:dinov2_params} phân rã chính xác tuyệt đối toàn bộ \textbf{22.057.729 tham số} của kiến trúc:
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng kiểm toán từng thành phần trong tổng số 22.057.729 tham số của kiến trúc DINOv2 ViT-S/14 + Classifier Head}
+  \label{tab:dinov2_params}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}l Y r r c@{}}
+    \toprule
+    \textbf{Thành phần} & \textbf{Cấu trúc chi tiết} & \textbf{Số tham số} & \textbf{Tỷ lệ} & \textbf{Trạng thái ($M_3$)} \\
+    \midrule
+    Patch \& Pos Embeddings & Conv2d $14\times 14$ ($3\to 384$), \texttt{[CLS]}, \texttt{mask\_token}, PosEmbed & 753.024 & 3,41\% & Đóng băng \\
+    Encoder Blocks 0--10 & $11 \times 1.775.232$ (Self-Attn + MLP + 2 LN + 2 LayerScale) & 19.527.552 & 88,53\% & Đóng băng \\
+    \midrule
+    \textbf{Tổng đóng băng} & \textbf{Embeddings + Blocks 0--10} & \textbf{20.280.576} & \textbf{91,94\%} & \textbf{Đóng băng} \\
+    \midrule
+    Encoder Block 11 & Khối Transformer cuối cùng (kèm 2 LayerScale) & 1.775.232 & 8,05\% & Tinh chỉnh \\
+    Backbone Final LN & LayerNorm(384) đầu ra xương sống & 768 & $<0{,}01\%$ & Tinh chỉnh \\
+    Classifier Head & LayerNorm(384) [768] + Dropout(0,3) + Linear(384,1) [385] & 1.153 & $<0{,}01\%$ & Tinh chỉnh \\
+    \midrule
+    \textbf{Tổng tinh chỉnh} & \textbf{Block 11 + Final LN + Classifier Head} & \textbf{1.777.153} & \textbf{8,06\%} & \textbf{Tinh chỉnh} \\
+    \midrule
+    \textbf{Tổng kiến trúc} & \textbf{DINOv2 ViT-S/14 Deepfake Detector} & \textbf{22.057.729} & \textbf{100,00\%} & --- \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Hình~\ref{fig:dinov2_tikZ_arch} minh họa luồng biến đổi kích thước tensor từ ảnh đầu vào $(B, 3, 504, 504)$ qua bộ trích xuất đặc trưng chuẩn hóa $L_2$ tới xác suất hiệu chuẩn $\hat{p}_T$, đồng thời Hình~\ref{fig:dinov2_param_audit} đối chiếu phân bổ $22.057.729$ tham số theo từng tầng (mức tiêu thụ VRAM tương ứng được tổng hợp trong Bảng~\ref{tab:unfreezing_vram_scaling}).
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.35cm and 0.45cm,
+    every node/.style={font=\footnotesize},
+    blk/.style={draw=uthblue, fill=uthbg, rounded corners=2pt, minimum height=0.82cm, align=center, inner sep=4pt},
+    frz/.style={draw=uthslate, fill=gray!10, rounded corners=2pt, minimum height=0.82cm, align=center, inner sep=4pt},
+    trn/.style={draw=uthred, fill=red!6, rounded corners=2pt, minimum height=0.82cm, align=center, inner sep=4pt},
+    arr/.style={->, >=stealth, thick, color=uthblue}
+  ]
+    \node[blk] (inp) {Ảnh đầu vào\\$(B, 3, 504, 504)$};
+    \node[frz, right=of inp] (pat) {PatchEmbed $14^2$\\$(B, 1.297, 384)$};
+    \node[frz, right=of pat] (b010) {Blocks 0--10\\Đóng băng (19,53M)};
+    \node[trn, right=of b010] (b11) {Block 11 + LN\\Tinh chỉnh (1,78M)};
+    \node[trn, right=of b11] (head) {Head ($L_2$\,\texttt{[CLS]})\\LN + Drop + Lin};
+    \node[blk, right=of head] (out) {$\hat{p}_T = \sigma(z/T)$\\$(B, 1)$};
+
+    \draw[arr] (inp) -- (pat);
+    \draw[arr] (pat) -- (b010);
+    \draw[arr] (b010) -- (b11);
+    \draw[arr] (b11) -- (head);
+    \draw[arr] (head) -- (out);
+  \end{tikzpicture}%
+  }
+  \caption{Luồng tensor và ranh giới đóng băng/tinh chỉnh trên kiến trúc DINOv2 ViT-S/14 tại chuẩn $504\times 504$\,px}
+  \label{fig:dinov2_tikZ_arch}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig32_dinov2_param_audit.pdf}
+  \caption{Kiểm toán phân bổ 22.057.729 tham số theo từng tầng của DINOv2 ViT-S/14 (tỷ lệ 91,94\% đóng băng vs 8,06\% tinh chỉnh)}
+  \label{fig:dinov2_param_audit}
+\end{figure}
+
+Bảng~\ref{tab:unfreezing_vram_scaling} đối chiếu bốn cấu hình mở khóa xương sống DINOv2 ViT-S/14 ở độ phân giải $504\times 504$ ($B = 16$). Trên các phiên bản tiền kiểm, việc mở khóa 2 khối ($3{,}55$ triệu tham số) dẫn tới quá khớp mẫu khó (chỉ 4--7 mẫu/vòng); ngoài ra, kiểm toán mã nguồn \path{src/models/detector/image_detector.py} phát hiện lỗi logic nghiêm trọng khi truyền \texttt{unfreeze\_last\_n\_blocks = 0}: điều kiện \texttt{unfreeze\_last\_n\_blocks > 0} trả về \texttt{False} và rơi vào nhánh \texttt{else:}, vô tình mở khóa toàn bộ \textbf{22.057.729 tham số}. Nhóm đã vá triệt để bằng nhánh thoát sớm tường minh \texttt{if unfreeze\_last\_n\_blocks == 0: self.freeze\_backbone(); return} và cố định cấu hình tối ưu \texttt{unfreeze = 1} (8,06\% tham số, $\sim 0{,}55$ GB VRAM).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Đối chiếu 4 cấu hình mở khóa DINOv2 ViT-S/14 về số lượng tham số và mức tiêu thụ VRAM lan truyền ngược ($504\times 504$, $B=16$)}
+  \label{tab:unfreezing_vram_scaling}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm} Y r c c@{}}
+    \toprule
+    \textbf{Cấu hình mở khóa} & \textbf{Các tầng được huấn luyện} & \textbf{Tham số} & \textbf{Tỷ lệ} & \textbf{VRAM Backprop} \\
+    \midrule
+    Linear Probe (0 khối) & Chỉ Classifier Head & 1.153 & 0,005\% & $\sim 0{,}15$ GB \\
+    \textbf{1 khối (\texttt{unfreeze = 1})} & \textbf{Block 11 + Final LN + Head} & \textbf{1.777.153} & \textbf{8,06\%} & \textbf{$\sim 0{,}55$ GB} \\
+    2 khối (\texttt{unfreeze=2}) & Blocks 10--11 + Final LN + Head & 3.552.385 & 16,10\% & $\sim 0{,}95$ GB \\
+    Toàn mạng (Full FT) & Toàn bộ 12 Blocks + Embeddings + Head & 22.057.729 & 100,00\% & $\sim 2{,}85$ GB \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{Độ phức tạp tự chú ý \texorpdfstring{$\mathcal{O}(N^2 d)$}{O(N2 d)} và cơ chế suy hao phổ tần của mặt nạ}
+
+Tại độ phân giải $504\times 504$\,px với kích thước mảnh $P = 14$, số lượng mảnh ảnh là $(504/14)^2 = 36^2 = 1.296$, cộng thêm 1 token \texttt{[CLS]} tạo thành chuỗi dài $N = 1.297$ token. Độ phức tạp tính toán và bộ nhớ của mỗi khối Self-Attention tỷ lệ bậc hai theo $N$:
+\begin{equation}
+  \operatorname{FLOPs}_{\text{MHSA}} = \mathcal{O}\bigl(4 N d^2 + 2 N^2 d\bigr), \qquad
+  \text{Memory}_{\text{Attn}} = \mathcal{O}\bigl(B \cdot H \cdot N^2\bigr).
+  \label{eq:mhsa_complexity}
+\end{equation}
+Với $N = 1.297$, ma trận chú ý mỗi đầu có $1.297^2 = \mathbf{1.682.209}$ phần tử. Ở cỡ lô $B = 16$, việc lưu trữ đồ thị kích hoạt ngược cho 1 khối (\texttt{Block 11}) tiêu tốn chỉ $\sim 0{,}55$ GB VRAM (so với $\sim 0{,}95$ GB cho 2 khối và $\sim 2{,}85$ GB cho toàn mạng), vừa vặn an toàn trong ngân sách $3.822$ MiB khả dụng của GPU RTX 3050 Laptop.
+
+Về mặt diễn giải không gian (\emph{Explainable AI}), bản đồ chú ý của \texttt{Block 11} từ token \texttt{[CLS]} tới $36\times 36$ mảnh không gian (Hình~\ref{fig:dinov2_xai}) lý giải trực tiếp cơ chế vượt trội của $M_3$ so với $M_0$:
+\begin{itemize}[leftmargin=1.4em]
+  \item Trong mặt nạ làm mịn biên \emph{smoothstep} bán kính 18\,px (tại $512^2$, tương đương vùng chuyển tiếp 29--36\,px tùy vùng mặt), hàm chuyển tiếp $S(m) = 3m^2 - 2m^3$ có đạo hàm bậc nhất $S'(m) = 6m(1-m)$ triệt tiêu hoàn toàn tại hai biên ($S'(0) = S'(1) = 0$) và đạt cực đại $S'(0{,}5) = 1{,}5$ tại tâm dải chuyển tiếp. Về mặt phổ Fourier, phép nhân không gian với đường cong $C^1$ liên tục này tương đương phép chập phổ với nhân suy giảm nhanh $\mathcal{O}(\omega^{-3})$, làm tắt phổ tần số cao cục bộ mà bộ trích xuất tuyến tính $M_0$ dựa vào.
+  \item Khi tinh chỉnh \texttt{Block 11}, các đầu chú ý tập trung trực tiếp vào vùng mắt, miệng/răng, má và vùng cổ/biên dưới (kèm phản ứng của các token biên ViT tại hàng đáy $Y=503$~\cite{darcet2024registers}), giúp phát hiện sự bất nhất quán về kết cấu lỗ chân lông và ánh sáng vi mô giữa vùng tổng hợp và nền thật.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig33_dinov2_attention_xai.jpg}
+  \caption{Trực quan hóa bản đồ chú ý tầng cuối (Block 11 \texttt{[CLS]} Self-Attention trung bình 6 đầu) của Champion $M_3$ trên ảnh thật và ảnh giả tổng hợp}
+  \label{fig:dinov2_xai}
+\end{figure}
+
+\FloatBarrier

@@ -1,0 +1,154 @@
+\chaptersec{Khái quát hóa Zero-Shot trên Universal Benchmark}{ĐÁNH GIÁ KHÁI QUÁT HÓA ZERO-SHOT TRÊN UNIVERSAL BENCHMARK (20.400 ẢNH)}
+\label{sec:ch10}
+
+\subsection{Cấu trúc Universal Benchmark và phát hiện lỗi nội suy \texorpdfstring{$224\times 224$}{224x224}}
+
+Để kiểm chứng xem một bộ phát hiện huấn luyện hoàn toàn trên Stable Diffusion v1.5 và RealisticVision v5.1 có thể khái quát hóa \emph{zero-shot} sang các họ mô hình sinh ảnh khác nhau hay không, nhóm triển khai đánh giá quy mô lớn trên \textbf{Universal Benchmark (20.400 ảnh)}: gồm \textbf{10.200 ảnh giả} trải rộng trên \textbf{34 thuật toán thuộc 8 họ công nghệ} (AutoEncoders, DDIM, DiT, FaceSwap, GAN Architecture, GAN Inversion, Stable Diffusion 2.1 và Reenactment) cùng \textbf{10.200 ảnh thật} từ ba nguồn đối chứng (\path{ff++_real} $n=1.655$, \path{ffhq_real} $n=8.352$ và \path{test_data_v3} $n=193$).
+
+Trong quá trình kiểm thử tiền kiểm, nhóm phát hiện một lỗi kỹ thuật nghiêm trọng ở kịch bản đánh giá cũ: ảnh đầu vào bị thu nhỏ về $224\times 224$ trước khi đưa vào DINOv2 ViT-S/14 thay vì chuẩn huấn luyện $512 \to 504$\,px bằng nội suy LANCZOS. Về mặt toán học, phép nén xuống $224\times 224$ làm giảm số lượng patch không gian từ $36 \times 36 = 1.296$ xuống $16 \times 16 = 256$ (mất $\mathbf{5{,}06\times}$ mật độ không gian, tương ứng tổng số token kể cả \texttt{[CLS]} giảm từ $1.297$ xuống $257$, hay $5{,}05\times$), xóa sạch các tín hiệu nhiễu cao tần vi mô ở vùng lỗ chân lông và biên ghép mặt nạ.
+
+Sau khi khắc phục về đúng chuẩn nội suy LANCZOS $512 \to 504$\,px, hiệu năng \emph{zero-shot} của Champion $M_3$ tăng vọt \textbf{4,97 lần} (Fake Recall tăng từ $5{,}49\%$ ở $224$\,px lên \textbf{27,28\%} ở $504$\,px), đạt \textbf{60,43\% Accuracy}, \textbf{80,92\% Precision}, \textbf{40,81\% F1-Score}, \textbf{0,6958 ROC-AUC}, \textbf{0,6757 PR-AUC} và \textbf{0,3663 Brier Score}~\cite{brier1950verification} trong khi vẫn duy trì \textbf{93,57\% Real Specificity} (Bảng~\ref{tab:universal_5models_global}, Hình~\ref{fig:universal_families}, Hình~\ref{fig:universal_gallery} và Hình~\ref{fig:resolution_504_vs_224}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng tổng hợp hiệu năng toàn cục 5 thế hệ mô hình trên Universal Benchmark (20.400 ảnh, chuẩn $512 \to 504$\,px LANCZOS tại $\tau = 0{,}50$)}
+  \label{tab:universal_5models_global}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} L{2.6cm} c c c c c c c c c @{}}
+    \toprule
+    \textbf{Mô hình} & \textbf{Acc} & \textbf{Recall} & \textbf{Bypass} & \textbf{Spec} & \textbf{FPR} & \textbf{Prec} & \textbf{F1} & \textbf{ROC-AUC} & \textbf{Brier} \\
+    \midrule
+    $M_0$ (Baseline) & 55,15\% & 11,93\% & 88,07\% & \textbf{98,37\%} & \textbf{1,63\%} & \textbf{88,00\%} & 21,01\% & 0,6183 & 0,4387 \\
+    $M_1$ (Active R1) & 52,78\% & 18,14\% & 81,86\% & 87,42\% & 12,58\% & 59,05\% & 27,75\% & 0,5206 & 0,4349 \\
+    $M_2$ (Cold-Start) & 56,56\% & 19,01\% & 80,99\% & 94,11\% & 5,89\% & 76,34\% & 30,44\% & 0,6211 & 0,4023 \\
+    $M_2^*$ (Warm-Start) & 53,58\% & 11,02\% & 88,98\% & 96,15\% & 3,85\% & 74,09\% & 19,19\% & 0,5783 & 0,4443 \\
+    \textbf{$M_3$ (Champion)} & \textbf{60,43\%} & \textbf{27,28\%} & \textbf{72,72\%} & 93,57\% & 6,43\% & 80,92\% & \textbf{40,81\%} & \textbf{0,6958} & \textbf{0,3663} \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig26_universal_families_and_quality.pdf}
+  \caption{Cấu trúc 8 họ công nghệ (34 thuật toán) trong Universal Benchmark (20.400 ảnh) và phân bố chất lượng đầu vào}
+  \label{fig:universal_families}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig27_universal_representative_gallery.jpg}
+  \caption{Mẫu đại diện từ 8 họ công nghệ trong Universal Benchmark minh họa sự đa dạng về miền sinh ảnh, độ phân giải gốc và mức độ nén}
+  \label{fig:universal_gallery}
+\end{figure}
+
+\FloatBarrier
+\subsection{Đối chiếu chi tiết theo 8 họ công nghệ và 34 thuật toán}
+
+Bảng~\ref{tab:universal_8families} đối chiếu trực tiếp tỷ lệ phát hiện của Champion $M_3$ ở chuẩn $504$\,px LANCZOS so với chính $M_3$ khi bị nén lỗi $224$\,px (và tham chiếu Baseline $M_0$ tại $504$\,px) trên từng họ công nghệ, kết hợp trực quan hóa bản đồ nhiệt 34 thuật toán tại Hình~\ref{fig:universal_heatmap}, Hình~\ref{fig:universal_global_family} và bảng số liệu chi tiết từng phương pháp tại Phụ lục~\ref{app:universal34}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh Fake Recall và Real Specificity theo 8 họ công nghệ trên Universal Benchmark (20.400 ảnh) giữa Champion $M_3$ ($504$\,px LANCZOS), $M_3$ ($224$\,px) và $M_0$ ($504$\,px)}
+  \label{tab:universal_8families}
+  \renewcommand{\arraystretch}{1.18}
+  \footnotesize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}L{3.5cm} Y c c c c@{}}
+    \toprule
+    \textbf{Họ công nghệ} & \textbf{Thuật toán thực tế trong bộ} & \textbf{$M_3$ (504\,px)} & \textbf{$M_3$ (224\,px)} & \textbf{$M_0$ (504\,px)} & \textbf{$\Delta_{\text{res}}$} \\
+    \midrule
+    GAN Architectures & StyleGAN2/3/XL, \texttt{stargan}, \texttt{styleclip} & \textbf{63,13\%} & 17,33\% & 41,67\% & +45,80 pp \\
+    GAN Inversion & \texttt{e4e}, \texttt{e4s} & \textbf{56,17\%} & 21,50\% & 46,67\% & +34,67 pp \\
+    Latent Diffusion (SD 2.1) & \texttt{sd2.1} (không thấy lúc train) & \textbf{55,67\%} & 8,33\% & 26,00\% & +47,34 pp \\
+    AutoEncoders / VAEs & \texttt{VQGAN} & \textbf{43,67\%} & 0,67\% & 30,67\% & +43,00 pp \\
+    Diffusion Baselines & \texttt{ddim} & \textbf{38,33\%} & 17,33\% & 3,00\% & +21,00 pp \\
+    Diffusion Transformers & DiT, RDDM, SiT, \texttt{pixart}~\cite{peebles2023dit,chen2024pixart} & \textbf{19,75\%} & 3,67\% & 4,83\% & +16,08 pp \\
+    & (riêng \texttt{pixart} đạt 60,33\%) & & & & \\
+    Reenactment & 11 phương pháp từ video nén $256^2$ & \textbf{16,64\%} & 0,67\% & 1,42\% & +15,97 pp \\
+    Face Swapping & 9 phương pháp từ video nén $256^2$ & \textbf{11,11\%} & 0,96\% & 1,04\% & +10,15 pp \\
+    \midrule
+    \textbf{Real Specificity} & \textbf{10.200 ảnh thật (3 nguồn đối chứng)} & 93,57\% & 90,42\% & \textbf{98,37\%} & +3,15 pp \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Kết quả Bảng~\ref{tab:universal_8families} làm nổi bật hai quy luật vật lý quan trọng:
+\begin{enumerate}[leftmargin=1.4em]
+  \item Trên các ảnh chân dung phân giải cao tổng hợp tĩnh (\textbf{GAN Architecture 63,13\%}, \textbf{GAN Inversion 56,17\%}, \textbf{SD 2.1 55,67\%}, \textbf{AutoEncoders 43,67\%}, \textbf{DDIM 38,33\%}), $M_3$ thể hiện khả năng chuyển giao tri thức ngoại họ rất mạnh dù chưa từng học bất kỳ ảnh GAN hay SD 2.1 nào.
+  \item Ngược lại, trên hai họ trích từ luồng video nén $256\times 256$ (\textbf{Reenactment 16,64\%} và \textbf{FaceSwap 11,11\%}), việc nén video H.264/MPEG cùng lấy mẫu lên $504$\,px xóa mờ dấu vết khuếch tán nguyên thủy, đặt ra giới hạn khách quan cho bộ dò ảnh tĩnh đơn khung hình.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig28_universal_34methods_heatmap.pdf}
+  \caption{Bản đồ nhiệt hiệu năng trên toàn bộ 34 thuật toán sinh ảnh giả thuộc 8 họ công nghệ của Universal Benchmark}
+  \label{fig:universal_heatmap}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig29_universal_global_and_family.pdf}
+  \caption{So sánh 5 chỉ số toàn cục (Accuracy, Fake Recall, Real Specificity, F1-Score, ROC-AUC) và tỷ lệ phát hiện theo 8 họ công nghệ giữa các thế hệ mô hình trên Universal Benchmark}
+  \label{fig:universal_global_family}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig31_resolution_504_vs_224.jpg}
+  \caption{Minh họa tác động của độ phân giải đầu vào ($512\to 504$\,px LANCZOS so với $224\times 224$) lên lưới patch $14\times 14$ và phổ tần số 2D-FFT}
+  \label{fig:resolution_504_vs_224}
+\end{figure}
+
+\FloatBarrier
+\subsection{Quét 9 ngưỡng vận hành eKYC và kiểm toán báo động giả theo nguồn ảnh thật}
+
+Trong triển khai thực tế tại các cổng xác thực định danh điện tử (eKYC), ngưỡng quyết định $\tau$ phải được lựa chọn dựa trên sự đánh đổi giữa tỷ lệ bắt giả (\emph{Recall}) và tỷ lệ làm phiền khách hàng thật (\emph{FPR}). Bảng~\ref{tab:ekyc_threshold_sweep} trình bày đầy đủ 9 điểm quét ngưỡng của $M_3$ trên Universal Benchmark (kèm đường cong ROC/PR tại Hình~\ref{fig:universal_roc_pr}), trong khi Bảng~\ref{tab:real_fpr_sources} phân rã tỷ lệ báo động giả trên ba nguồn ảnh thật tại $\tau = 0{,}50$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng quét 9 ngưỡng quyết định $\tau$ cho kịch bản vận hành eKYC của Champion $M_3$ trên Universal Benchmark (20.400 ảnh)}
+  \label{tab:ekyc_threshold_sweep}
+  \renewcommand{\arraystretch}{1.15}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} c c c c c c c c c @{}}
+    \toprule
+    \textbf{Ngưỡng $\tau$} & \textbf{Accuracy} & \textbf{Recall} & \textbf{Specificity} & \textbf{FPR} & \textbf{Precision} & \textbf{F1-Score} & \textbf{FPR (FF++)} & \textbf{FPR (FFHQ)} \\
+    \midrule
+    0,10 & \textbf{62,14\%} & \textbf{36,62\%} & 87,66\% & 12,34\% & 74,79\% & \textbf{49,16\%} & 16,07\% & 11,14\% \\
+    0,25 & 61,19\% & 31,56\% & 90,81\% & 9,19\% & 77,45\% & 44,85\% & 12,81\% & 8,12\% \\
+    0,35 & 60,82\% & 29,53\% & 92,12\% & 7,88\% & 78,93\% & 42,98\% & 10,82\% & 6,96\% \\
+    \textbf{0,50} & 60,43\% & 27,28\% & 93,57\% & 6,43\% & 80,92\% & 40,81\% & 9,00\% & 5,56\% \\
+    0,65 & 59,96\% & 25,13\% & 94,79\% & 5,21\% & 82,84\% & 38,56\% & 7,25\% & 4,48\% \\
+    0,75 & 59,48\% & 23,46\% & 95,49\% & 4,51\% & 83,88\% & 36,67\% & 6,04\% & 3,90\% \\
+    0,85 & 59,01\% & 21,59\% & 96,43\% & 3,57\% & 85,81\% & 34,50\% & 4,83\% & 3,05\% \\
+    0,95 & 57,80\% & 17,78\% & 97,82\% & 2,18\% & 89,10\% & 29,65\% & 2,90\% & 1,86\% \\
+    0,99 & 56,15\% & 13,30\% & \textbf{99,00\%} & \textbf{1,00\%} & \textbf{93,01\%} & 23,28\% & \textbf{1,69\%} & \textbf{0,75\%} \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tỷ lệ báo động giả trên ảnh thật (Real FPR tại $\tau = 0{,}50$) phân tách theo 3 nguồn ảnh thật đối chứng}
+  \label{tab:real_fpr_sources}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} l r c c c c c @{}}
+    \toprule
+    \textbf{Nguồn ảnh thật} & \textbf{Số mẫu ($n$)} & \textbf{$M_0$} & \textbf{$M_1$} & \textbf{$M_2$} & \textbf{$M_2^*$} & \textbf{$M_3$} \\
+    \midrule
+    \path{ff++_real} & 1.655 & 0,42\% & 8,46\% & 3,38\% & 1,63\% & 9,00\% \\
+    \path{ffhq_real} & 8.352 & 1,86\% & 13,35\% & 6,25\% & 4,19\% & 5,56\% \\
+    \path{test_data_v3} & 193 & 2,07\% & 14,51\% & 11,92\% & 8,29\% & 22,28\% \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig30_universal_roc_pr_threshold.pdf}
+  \caption{Đường cong ROC, Precision--Recall và sự đánh đổi độ nhạy/độ đặc hiệu theo dải ngưỡng quyết định eKYC ($0{,}05$--$0{,}99$) của Champion $M_3$}
+  \label{fig:universal_roc_pr}
+\end{figure}
+
+\FloatBarrier

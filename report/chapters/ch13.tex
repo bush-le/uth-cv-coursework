@@ -1,0 +1,64 @@
+\chaptersec{Thảo luận giới hạn, Đạo đức khoa học và Kết luận}{THẢO LUẬN GIỚI HẠN, ĐẠO ĐỨC KHOA HỌC VÀ KẾT LUẬN}
+\label{sec:ch13}
+
+\subsection{Thảo luận trung thực các giới hạn thực nghiệm}
+
+Bên cạnh những kết quả đột phá trên ảnh chân dung khuếch tán phân giải cao và khả năng khái quát hóa mạnh sang nhiều họ GAN/LDM mới, nhóm trình bày minh bạch ba giới hạn khách quan được ghi nhận từ dữ liệu thực nghiệm:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Suy giảm trên ảnh trích từ video nén độ phân giải thấp}: Trên hai họ \textbf{FaceSwap (11,11\% Fake Recall)} và \textbf{Reenactment (16,64\% Fake Recall)} thuộc Universal Benchmark, ảnh nguồn vốn bị nén mạnh từ các luồng video $256\times 256$ (FaceForensics++). Quá trình nén mất dữ liệu (\emph{lossy compression}) kết hợp phóng đại lên $504$\,px xóa mờ các dấu vết cao tần ở mức pixel mà bộ dò ảnh tĩnh dựa vào, cho thấy phát hiện deepfake video đòi hỏi bổ sung mô hình hóa nhất quán theo trục thời gian (\emph{temporal coherence}) thay vì chỉ xét từng khung hình rời rạc.
+  \item \textbf{Độ nhạy của Real FPR theo nguồn dữ liệu}: Tại ngưỡng mặc định $\tau = 0{,}50$, dù tỷ lệ báo động giả trên FFHQ rất thấp (\textbf{5,56\%}) và FF++ ở mức kiểm soát (\textbf{9,00\%}), tập nhỏ \path{test_data_v3} ($n = 193$) ghi nhận FPR tăng lên \textbf{22,28\%} ở $M_3$ do sự khác biệt về đặc tính tiền xử lý và cân bằng trắng của bộ ảnh này. Điều này khẳng định tầm quan trọng của việc tinh chỉnh ngưỡng $\tau$ theo từng kịch bản eKYC (Bảng~\ref{tab:ekyc_threshold_sweep}, ví dụ đẩy lên $\tau = 0{,}85$ hoặc $0{,}95$ để hạ FPR xuống $3{,}57\%$--$2{,}18\%$ khi ưu tiên trải nghiệm người dùng thật).
+  \item \textbf{Điểm mù giải phẫu vi mô của bộ lọc hình học cổ điển}: Như đã phân tích tại Chương~\ref{sec:ch6}, các bộ dò khuôn mặt truyền thống vẫn có thể để lọt khuyết tật mống mắt hoặc răng khi độ nét toàn khung đạt chuẩn, đòi hỏi tích hợp thêm các bộ kiểm định landmark dày đặc hoặc phân tích đối xứng sinh học trong tương lai.
+\end{enumerate}
+
+Bảng~\ref{tab:limitations_roadmap} tóm tắt các giới hạn thực nghiệm cùng lộ trình khắc phục kỹ thuật, kèm đánh giá bốn khía cạnh đe dọa tính hợp lệ (\emph{Threats to Validity}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tổng hợp giới hạn thực nghiệm và lộ trình giải pháp kỹ thuật tương ứng}
+  \label{tab:limitations_roadmap}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.5cm} L{4.2cm} Y@{}}
+    \toprule
+    \textbf{Giới hạn ghi nhận} & \textbf{Bằng chứng định lượng} & \textbf{Hướng khắc phục đề xuất} \\
+    \midrule
+    Video nén $256^2$ (FaceSwap, Reenactment) & Recall $11{,}11\%$ (FaceSwap), $16{,}64\%$ (Reenactment) & Huấn luyện tăng cường nén JPEG/H.264 và mô hình hóa nhất quán trục thời gian. \\
+    Độ nhạy FPR trên nguồn nhỏ & \path{test_data_v3} ($n=193$) có FPR $22{,}28\%$ ở $\tau=0{,}50$ & Hiệu chuẩn ngưỡng $\tau$ thích ứng theo miền eKYC ($\tau \in [0{,}75; 0{,}95]$). \\
+    Khuyết tật vi mô lọt Haar & 5 nhóm khuyết tật mống mắt/răng qua cửa hình học (4 dạng minh họa tại Hình~\ref{fig:biological_defects}) & Bổ sung kiểm định landmark 468 điểm (MediaPipe) và đối xứng đồng tử. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\textbf{Đánh giá các mối đe dọa tính hợp lệ (\emph{Threats to Validity})}:
+\begin{itemize}[leftmargin=1.4em]
+  \item \emph{Tính hợp lệ nội tại (Internal Validity)}: Đã được bảo vệ nghiêm ngặt bằng định lý Zero Identity Leakage ($S_{\text{train}} \cap S_{\text{val}} \cap S_{\text{test}} = \emptyset$) và sửa lỗi fallback manifest thô.
+  \item \emph{Tính hợp lệ ngoại tại (External Validity)}: Được kiểm chứng trực tiếp trên Unseen RV5.1 (1.190 ảnh) và Universal Benchmark (20.400 ảnh, 34 thuật toán thuộc 8 họ), đồng thời báo cáo trung thực điểm yếu trên miền video nén.
+  \item \emph{Tính hợp lệ cấu trúc (Construct Validity)}: Đã khắc phục bệnh lý suy biến đơn lớp ($N_{\text{neg}}=0 \implies \text{AUC}=1{,}000$) bằng Challenge Vault cân bằng 1:1 và sửa chuẩn nội suy $512 \to 504$\,px LANCZOS.
+  \item \emph{Tính tái lập (Reproducibility)}: Khóa hạt giống bằng \path{seed_everything}, lưu trữ cấu hình YAML tường minh và kiểm chứng tự động qua 269 ca kiểm thử.
+\end{itemize}
+
+\FloatBarrier
+\subsection{Đạo đức khoa học, an toàn dữ liệu và khả năng tái lập}
+
+Nghiên cứu tuân thủ nghiêm ngặt các chuẩn mực đạo đức trí tuệ nhân tạo và tái lập khoa học:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Nguồn dữ liệu hợp chuẩn}: Toàn bộ 4.000 ảnh gốc được lấy từ hai bộ dữ liệu học thuật công khai FFHQ~\cite{karras2019ffhq} và CelebA-HQ~\cite{karras2018celebahq}, không thu thập hay sử dụng dữ liệu sinh trắc học cá nhân trái phép.
+  \item \textbf{Minh bạch và chống rò rỉ}: Mọi mô hình đều gắn hạt giống ngẫu nhiên cố định thông qua \path{src.common.seed.seed_everything(seed)}, toàn bộ quy trình sinh dữ liệu, kiểm duyệt mở rộng (\path{full_portfolio_extended_audit.json}) và các kho benchmark đều lưu trữ vết kiểm toán SHA-256 và không sử dụng dữ liệu mô phỏng hay trọng số ngẫu nhiên chưa huấn luyện trong bất kỳ báo cáo đánh giá nào.
+\end{itemize}
+
+\FloatBarrier
+\needspace{7\baselineskip}
+\subsection{Kết luận tổng hợp và hướng phát triển}
+
+Báo cáo đã hoàn thành toàn diện mục tiêu của Đề tài 11 theo triết lý \emph{Dataset-First}:
+\begin{enumerate}[leftmargin=1.4em]
+  \item Xây dựng thành công kho dữ liệu khuôn mặt giả tổng hợp song động cơ (\textbf{12.545 ảnh thô} từ SD 1.5 và RV5.1; giữ lại \textbf{10.787 ảnh sạch} sản xuất, đạt \textbf{86,38\%} qua rà soát đồng nhất) trên nền tảng 4.000 ảnh thật phân tách độc lập danh tính tuyệt đối ($S_{\text{train}} \cap S_{\text{val}} \cap S_{\text{test}} = \emptyset$).
+  \item Thiết lập và chứng minh toán học quy trình học chủ động đóng vòng gồm \texttt{CalibratedHardMiner} (bất biến âm tính giả và mở rộng cửa sổ bất định $3{,}06\times$ ở Vòng 1 và $2{,}28\times$ ở Vòng 2 nhờ hiệu chuẩn L-BFGS), \texttt{AdaptiveBudgetController} và \texttt{PromptGrammarEngine}, khai thác \textbf{610 mẫu khó} và nâng Fake Recall trên Challenge Vault từ \textbf{8,70\% ($M_0$)} lên \textbf{90,22\%--98,91\% ($M_2^*, M_2$)}.
+  \item Huấn luyện mô hình \textbf{Champion $M_3$} trên tập sạch \texttt{D3\_clean} bằng chiến lược tinh chỉnh tiết kiệm (\textbf{8,06\%} tham số DINOv2 ViT-S/14 ở chuẩn $504$\,px), đạt \textbf{93,51\% Fake Recall (0,9859 ROC-AUC)} trên Unseen RV5.1, \textbf{95,00\%} trên toàn kho 6.000 RV5.1, \textbf{92,39\%} trên Challenge Vault và dẫn đầu \emph{zero-shot} trên \textbf{Universal Benchmark (20.400 ảnh)} với \textbf{27,28\% Fake Recall} (gấp $4{,}97\times$ mức 224\,px), \textbf{0,6958 ROC-AUC} và \textbf{93,57\% Real Specificity}.
+  \item Đóng gói hoàn chỉnh hệ thống với \textbf{Streamlit Hybrid Studio v2} (70 ms/ảnh) và \textbf{269 kiểm thử tự động} đạt 100\%.
+\end{enumerate}
+
+Trong giai đoạn tiếp theo, nhóm định hướng mở rộng khung nghiên cứu theo ba mũi nhọn: (i) huấn luyện đa tỷ lệ và kháng nén JPEG/H.264 nhằm cải thiện khả năng phát hiện FaceSwap và Reenactment từ video; (ii) tích hợp mô-đun phân tích nhất quán hình học 3D vùng mắt--răng vào tầng kiểm duyệt \texttt{ImageCurationGate}; và (iii) triển khai bản đồ nhiệt XAI thời gian thực cho các điểm ảnh biên chuyển tiếp trong cổng xác thực eKYC.
+
+\FloatBarrier

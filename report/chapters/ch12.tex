@@ -1,0 +1,119 @@
+\chaptersec{Kỹ nghệ hệ thống, Giao diện Web và Kiểm thử tự động}{KỸ NGHỆ HỆ THỐNG, CHỐNG PHÂN MẢNH VRAM, GIAO DIỆN WEB VÀ KIỂM THỬ TỰ ĐỘNG}
+\label{sec:ch12}
+
+\subsection{Hạ tầng thực thi bền vững trên phần cứng giới hạn (RTX 3050 4 GB VRAM)}
+
+Toàn bộ quá trình tổng hợp $12.545$ ảnh khuếch tán, kiểm toán chất lượng đa tầng và huấn luyện chuỗi năm mô hình được vận hành trên máy trạm giới hạn tài nguyên (\path{AUDIT_PREFLIGHT_SUBAGENT8_INFRASTRUCTURE.md}): CPU AMD Ryzen 5 5600H (6 nhân / 12 luồng), RAM hệ thống 14 GB (13.812 MiB), GPU NVIDIA GeForce RTX 3050 Laptop (4.096 MiB VRAM vật lý, \textbf{3.822 MiB khả dụng cho PyTorch}), phân vùng \path{/tmp} dạng \texttt{tmpfs} giới hạn cứng 5,5 GB và ổ cứng NVMe SSD còn trống 382 GB. Với tốc độ suy luận khuếch tán $\sim 5{,}4$ giây/ảnh, một lô 6.000 ảnh kéo dài liên tục hơn 9 giờ. Nhóm kết hợp cơ chế đã tích hợp sẵn trong mã nguồn cùng các biện pháp gia cố vận hành từ kiểm toán hạ tầng:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Chống phân mảnh bộ nhớ CUDA dài hạn}: Trong mã nguồn \path{src/pipelines/generate_deepfake_images.py}, hệ thống chạy giải phóng bộ nhớ cưỡng bức (\texttt{gc.collect()}; \path{torch.cuda.empty_cache()}) định kỳ mỗi \textbf{100 mẫu} (kèm khuyến nghị vận hành hạ xuống 50 mẫu và kích hoạt biến môi trường \path{PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"} ở tầng shell trước khi chạy lô dài). Nhờ bật attention/VAE slicing, mức tiêu thụ VRAM đỉnh của Stable Diffusion 1.5 FP16 (UNet 1.710 MiB + VAE 160 MiB + CLIP 240 MiB + kích hoạt 250 MiB $\approx 2.360$ MiB) luôn giữ khoảng trống an toàn $\sim 1.462$ MiB.
+  \item \textbf{Ghi nhận tăng tiến và bảo vệ ghi tệp}: Trong \path{generate_deepfake_images.py}, từng bản ghi metadata được ghi nối tăng tiến (\texttt{open(..., "a")}) ngay vào manifest JSONL theo từng ảnh thay vì chờ cuối vòng; báo cáo kiểm toán cũng đề xuất nâng cấp lưu ảnh từ ghi trực tiếp sang ghi tệp tạm + đổi tên nguyên tử.
+  \item \textbf{Cô lập phân vùng \path{/tmp} \texttt{tmpfs}}: Trong \path{scripts/run_pipeline.sh} và \path{scripts/run_clean_10k_production_pipeline.py}, biến \texttt{TMPDIR} được chuyển hướng sang phân vùng NVMe 382 GB (khuyến nghị kiểm toán bổ sung thêm \texttt{TEMP}, \texttt{TMP}, \path{TORCH_EXTENSIONS_DIR} và \path{TRITON_CACHE_DIR} ở tầng shell trước khi nạp \texttt{torch}).
+  \item \textbf{Kiểm soát xung đột luồng CPU}: Ở tầng vận hành shell, kết hợp ghim nhân \texttt{taskset} với giới hạn số luồng OpenMP/MKL để tránh 12 luồng tranh chấp trên máy trạm đang chạy đồng thời GPU.
+\end{enumerate}
+
+Bảng~\ref{tab:vram_budget} và Bảng~\ref{tab:infra_hardening} chi tiết hóa ngân sách bộ nhớ GPU RTX 3050 Laptop cùng ma trận năm rủi ro hạ tầng và trạng thái triển khai/khuyến nghị tương ứng.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ngân sách phân bổ VRAM trên NVIDIA GeForce RTX 3050 Laptop (4.096 MiB vật lý, 3.822 MiB khả dụng) khi chạy Stable Diffusion 1.5 FP16}
+  \label{tab:vram_budget}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{4.6cm} r Y@{}}
+    \toprule
+    \textbf{Thành phần bộ nhớ GPU} & \textbf{Dung lượng (MiB)} & \textbf{Ghi chú vận hành} \\
+    \midrule
+    Driver \& Display Overhead & $\sim 274$ & iGPU AMD Radeon đảm nhận hiển thị chính (GNOME chỉ dùng 1--12 MiB) \\
+    UNet Weights (FP16) & $\sim 1.710$ & Mô-đun khử nhiễu chính (9 kênh đối với Inpainting) \\
+    CLIP Text Encoder (FP16) & $\sim 240$ & Mã hóa prompt 77 tokens \\
+    AutoencoderKL VAE (FP16) & $\sim 160$ & Giải mã latent $64^2 \to 512^2$ (kèm VAE slicing) \\
+    Working Activations ($B=1$, $512^2$) & $\sim 180$--$250$ & Đã bật attention slicing \\
+    \midrule
+    \textbf{Đỉnh tiêu thụ / Khoảng trống} & \textbf{2.360 / 1.462} & \textbf{Ngân sách khả dụng PyTorch: 3.822 MiB} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Ma trận kiểm toán 5 rủi ro hạ tầng trong vận hành dài hạn 9 giờ]{Ma trận kiểm toán 5 rủi ro hạ tầng trong vận hành dài hạn 9 giờ (\texttt{AUDIT\_PREFLIGHT\_SUBAGENT8\_INFRASTRUCTURE.md})}
+  \label{tab:infra_hardening}
+  \renewcommand{\arraystretch}{1.15}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm} c L{4.2cm} Y@{}}
+    \toprule
+    \textbf{Phân hệ rủi ro} & \textbf{Mức độ} & \textbf{Lỗi gốc phát hiện} & \textbf{Biện pháp trong mã nguồn / Khuyến nghị vận hành} \\
+    \midrule
+    Phân mảnh CUDA & Cao & Chạy lô lớn không dọn cache giữa chừng & Đã tích hợp dọn cache mỗi 100 mẫu; khuyến nghị shell \texttt{expandable\_segments:True} \\
+    Mất trạng thái khi treo & Nghiêm trọng & Chờ cuối vòng mới ghi manifest & Đã tích hợp ghi nối tăng tiến JSONL từng mẫu \\
+    Lưu ảnh an toàn & Cao & Ghi trực tiếp đè lên \texttt{.png} & Khuyến nghị kiểm toán: ghi tệp tạm + đổi tên nguyên tử \\
+    Tràn hạn mức \texttt{/tmp} & Nghiêm trọng & \texttt{tmpfs} giới hạn 5,5 GB & Đã chuyển \texttt{TMPDIR} sang NVMe; khuyến nghị đặt trước khi nạp \texttt{torch} \\
+    Xung đột luồng CPU & Trung bình & 12 luồng OpenMP tranh chấp trên máy trạm & Khuyến nghị vận hành CLI: \texttt{taskset} + giới hạn luồng OpenMP/MKL \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{Hệ sinh thái Jupyter Notebooks và giao diện web Streamlit Hybrid Studio v2}
+
+Để phục vụ trình diễn trực quan, phân tích khám phá dữ liệu (EDA) và kiểm thử tương tác thời gian thực, nhóm đóng gói hai giao diện tiêu chuẩn trên nền tảng hệ sinh thái PyTorch, Diffusers, OpenCV và Streamlit~\cite{frameworks2024} (danh mục 36 hình vẽ tái lập từ dữ liệu thật được tổng hợp tại Phụ lục~\ref{app:figures}):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Hệ 5 Jupyter Notebooks chuẩn hóa} (\path{notebooks/coursework/}): tuân thủ nghiêm ngặt quy tắc tách biệt trong \path{AGENTS.md} --- chỉ thực hiện EDA, tải nhật ký thực nghiệm và vẽ biểu đồ tương tác, tuyệt đối không chứa vòng lặp huấn luyện trong notebook (chi tiết 5 notebook tại Bảng~\ref{tab:notebook_suite}).
+  \item \textbf{Ứng dụng web Streamlit Hybrid Studio v2} (\path{scripts/app_streamlit.py}): tổ chức thành 3 thẻ chức năng chính (\emph{Kho Held-Out}, \emph{Sinh Live \& Auto Batch (SD 1.5)}, \emph{Upload Ảnh Lạ}) liên kết với bảng \emph{Forensic X-Ray 4 tầng} và bảng điểm tổng hợp Universal 20.400 ở thanh bên (Hình~\ref{fig:streamlit_heldout}, Hình~\ref{fig:streamlit_xray} và Hình~\ref{fig:streamlit_live_batch}):
+  \begin{enumerate}[leftmargin=1.2em]
+    \item \emph{Kho Held-Out \& Upload Ảnh Lạ}: duyệt nhanh các mẫu kiểm thử theo kịch bản vàng hoặc tải ảnh bất kỳ để đối chiếu xác suất thô $P(\text{fake})$ của bộ ba mô hình nạp trực tiếp ($M_0, M_2^*, M_3$).
+    \item \emph{Forensic X-Ray 4 tầng}: phân tích sâu một ảnh đơn lẻ với thời gian suy luận detector chỉ \textbf{70 ms/ảnh} và tổng thời gian toàn trình X-Ray (tiền xử lý $504$\,px, 6 chỉ số \texttt{ImageCurationGate} gồm Laplacian, Cheek FFT, CLIP ViT-B/32, YuNet, $\Delta E$, Seam Diff, thanh trượt ngưỡng $\tau$ và bản đồ nhạy cảm gradient từng mảnh ảnh DINOv2 $|\partial \text{logit}/\partial \text{patch\_tokens}|$) chỉ \textbf{519 ms/ảnh}.
+    \item \emph{Sinh Live \& Auto Batch (SD 1.5)}: cho phép sinh ảnh thử nghiệm trực tiếp từ Stable Diffusion v1.5 và kiểm duyệt hàng loạt theo thời gian thực.
+  \end{enumerate}
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig34_streamlit_heldout.jpg}
+  \caption{Giao diện Streamlit Hybrid Studio v2 --- Phân hệ duyệt kho kiểm thử độc lập (Held-out Explorer) đối chiếu dự đoán của $M_3$}
+  \label{fig:streamlit_heldout}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.90\linewidth]{./media/fig35_streamlit_xray.jpg}
+  \caption{Giao diện Streamlit Hybrid Studio v2 --- Phân hệ Forensic X-Ray 4 tầng (70 ms detector / 519 ms toàn trình) hiển thị phiếu thẩm định Data Gate và bản đồ nhạy cảm patch DINOv2}
+  \label{fig:streamlit_xray}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig36_streamlit_live_batch.jpg}
+  \caption{Giao diện Streamlit Hybrid Studio v2 --- Phân hệ sinh ảnh trực tiếp và kiểm duyệt hàng loạt}
+  \label{fig:streamlit_live_batch}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Danh mục 5 Jupyter Notebooks chuyên biệt hóa EDA và trình diễn kết quả trong \texttt{notebooks/coursework/}}
+  \label{tab:notebook_suite}
+  \renewcommand{\arraystretch}{1.15}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}c L{6.7cm} Y@{}}
+    \toprule
+    \textbf{STT} & \textbf{Tệp Notebook} & \textbf{Chức năng trình diễn \& EDA} \\
+    \midrule
+    1 & \path{00_master_deepfake_defense_showcase.ipynb} & Bảng tổng hợp toàn trình kiến trúc và kết quả 5 thế hệ mô hình \\
+    2 & \path{01_diffusion_dataset_and_curation.ipynb} & Khám phá 4.000 ảnh thật, 12.545 ảnh giả và phễu lọc \texttt{ImageCurationGate} \\
+    3 & \path{02_hard_samples_and_active_learning.ipynb} & Giải phẫu 610 mẫu khó, nhiệt độ hiệu chuẩn và Challenge Vault \\
+    4 & \path{03_champion_m3_and_universal_benchmark.ipynb} & Đánh giá Champion $M_3$ trên Quadruple Vault và Universal 20.400 ảnh \\
+    5 & \path{end_to_end_pipeline_interface.ipynb} & Giao diện điều phối đọc cấu hình và trực quan hóa suy luận mẫu \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{Khung đảm bảo chất lượng phần mềm: 269 kiểm thử tự động trên 40 tệp}
+
+Toàn bộ mã nguồn \path{src/}, cấu hình \path{configs/}, giao thức dữ liệu và hệ thống tài liệu được bảo vệ bởi bộ \textbf{269 kiểm thử tự động} phân bố trên \textbf{40 tệp kiểm thử} trong thư mục \path{tests/} (liệt kê đầy đủ tại Phụ lục~\ref{app:tests}). Bộ kiểm thử được phân làm hai tầng:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Tầng kiểm thử khói (\texttt{make test-smoke})}: Gồm \textbf{87 kiểm thử lõi} chạy nhanh ($< 5$ giây khi đã nạp môi trường, dưới 30 giây cả khởi động) sau mọi chỉnh sửa mã nguồn, kiểm tra tính toàn vẹn cấu hình, hình học tensor, không sử dụng dữ liệu giả lập (\emph{Zero Mock Data Rule}), tính đúng đắn của công thức độ nét/hiệu chuẩn nhiệt độ và tính độc lập danh tính.
+  \item \textbf{Tầng kiểm thử toàn diện (\texttt{make test} và \texttt{make lint})}: Bao phủ đầy đủ 269 ca kiểm thử (kể cả kiểm thử tích hợp đường ống, kiểm tra không có đường dẫn tuyệt đối cục bộ trong tài liệu và tính nhất quán đầu ra của các notebook), bảo đảm khả năng tái lập 100\% trên môi trường sạch.
+\end{itemize}
+
+\FloatBarrier

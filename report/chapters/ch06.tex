@@ -1,0 +1,108 @@
+\chaptersec{Mẫu khó, Khuyết tật sinh học và Challenge Vault}{PHÂN TÍCH MẪU KHÓ, KHUYẾT TẬT SINH HỌC VÀ CHALLENGE VAULT}
+\label{sec:ch6}
+
+\subsection{Giải phẫu định lượng 610 mẫu khó qua hai vòng khai thác}
+
+Sau khi huấn luyện bộ phân loại cơ sở $M_0$ (Linear Probe 1.153 tham số trên xương sống DINOv2 ViT-S/14 cố định), nhóm vận hành hai vòng học chủ động đóng vòng để khai thác các mẫu giả tổng hợp vượt qua được bộ lọc \texttt{ImageCurationGate} nhưng đánh lừa được bộ dò (âm tính giả --- \emph{False Negatives}) hoặc nằm trong vùng do dự quanh ngưỡng quyết định (\emph{Uncertain}). Tổng cộng qua hai vòng, hệ thống thu thập được \textbf{610 mẫu khó}:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Vòng 1 ($R_1$, $T_1 = 3{,}5048$)}: Khai thác \textbf{566 mẫu khó}, gồm \textbf{501 âm tính giả} ($\hat{p}_{\text{cal}} < 0{,}50$) và \textbf{65 mẫu bất định} ($|\hat{p}_{\text{cal}} - 0{,}50| \le 0{,}10$). Qua phép chia ngẫu nhiên 85\%/15\% (\texttt{split\_hard\_samples} trong \path{run_closed_loop_active_learning.py}), \textbf{481 mẫu} được đưa vào tập huấn luyện tăng cường $H_1^{\text{train}}$ và \textbf{85 mẫu} được đưa vào tập giữ lại $H_1^{\text{test}}$ (nhóm ghi nhận trung thực rằng do toàn bộ ứng viên Vòng 1--2 sinh từ \texttt{train\_reals.jsonl}, các mẫu giả khó chia sẻ 63 danh tính gốc với tập huấn luyện nên Challenge Vault kiểm định khả năng tổng quát hóa theo \emph{kiểu thao túng khó}, còn danh tính người thật hoàn toàn mới được kiểm định chặt ở Unseen RV5.1).
+  \item \textbf{Vòng 2 ($R_2$, $T_2 = 2{,}4273$)}: Sau khi tinh chỉnh mô hình lên $M_1$, số mẫu lọt lưới giảm mạnh; Vòng 2 khai thác thêm \textbf{44 mẫu khó}, gồm \textbf{28 âm tính giả} và \textbf{16 mẫu bất định}, phân bổ thành \textbf{37 mẫu} $H_2^{\text{train}}$ và \textbf{7 mẫu} $H_2^{\text{test}}$.
+\end{itemize}
+
+Tổng hợp cả hai vòng tạo thành \textbf{518 mẫu huấn luyện khó} và \textbf{92 mẫu kiểm thử khó}. Phân tích phân bố thuộc tính của 610 mẫu khó (Hình~\ref{fig:hard_samples_breakdown} và Bảng~\ref{tab:hard_samples_stats}) cho thấy hai quy luật cốt lõi:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Áp đảo của Inpainting làm mịn biên}: Chế độ \texttt{sd\_inpaint} chiếm tới \textbf{444/610 (72,79\%)} tổng số mẫu khó, tiếp theo là \texttt{sd\_img2img} với \textbf{146/610 (23,93\%)} và \texttt{sd\_text2img} chỉ chiếm \textbf{20/610 (3,28\%)}. Lý do vật lý là \texttt{sd\_inpaint} bảo toàn nguyên vẹn 100\% nền, tóc, tai và cổ thật từ FFHQ/CelebA-HQ, chỉ thay đổi cục bộ vùng trung tâm khuôn mặt rồi hòa trộn qua mặt nạ smoothstep bán kính 18\,px, khiến biểu diễn toàn cục (\texttt{[CLS]} token) của DINOv2 ở $M_0$ gần như đồng nhất với ảnh thật.
+  \item \textbf{Phân bố nhân khẩu học và điểm xác suất}: Có \textbf{345 ảnh nữ (56,56\%)} và \textbf{265 ảnh nam (43,44\%)}. Phân bố theo 10 nhóm tuổi (Bảng~\ref{tab:hard_samples_stats}) tập trung cao ở nhóm thanh niên \texttt{20-29} (199 mẫu) và \texttt{30-39} (108 mẫu), nhưng nhóm trẻ em \texttt{3-6} cũng đóng góp tới 82 mẫu do làn da mịn tự nhiên làm giảm biên độ sai khác cao tần giữa ảnh thật và ảnh khuếch tán. Về điểm xác suất hiệu chuẩn $\hat{p}_{\text{cal}}$, phân bố lệch mạnh về phía 0 ($\min = 0{,}0241$, $P_{25} = 0{,}0808$, trung vị $= 0{,}1842$, trung bình $= 0{,}2353 \pm 0{,}1775$, $P_{75} = 0{,}3779$, $\max = 0{,}5989$), chứng tỏ phần lớn mẫu khó là các ca vượt lưới tự tin cao chứ không chỉ tập trung quanh $0{,}50$.
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Phân bố chi tiết 610 mẫu khó (566 Vòng 1 + 44 Vòng 2) theo chế độ sinh, giới tính và 10 nhóm tuổi}
+  \label{tab:hard_samples_stats}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{@{}Y r r @{\hspace{1.0em}} L{1.9cm} r r @{\hspace{1.0em}} L{2.6cm} r@{}}
+    \toprule
+    \textbf{Phân loại vòng / nguồn} & \textbf{Số lượng} & \textbf{Tỷ lệ} & \textbf{Nhóm tuổi} & \textbf{Số lượng} & \textbf{Tỷ lệ} & \textbf{Thống kê $\hat{p}_{\text{cal}}$} & \textbf{Giá trị} \\
+    \midrule
+    Vòng 1 (501 FN + 65 Unc) & 566 & 92,79\% & \texttt{0-2} & 14 & 2,30\% & Cực tiểu ($\min$) & 0,0241 \\
+    Vòng 2 (28 FN + 16 Unc) & 44 & 7,21\% & \texttt{3-6} & 82 & 13,44\% & Phân vị $P_{25}$ & 0,0808 \\
+    \texttt{sd\_inpaint} & 444 & 72,79\% & \texttt{7-9} & 9 & 1,48\% & Trung vị ($P_{50}$) & 0,1842 \\
+    \texttt{sd\_img2img} & 146 & 23,93\% & \texttt{10-14} & 28 & 4,59\% & Trung bình ($\mu$) & 0,2353 \\
+    \texttt{sd\_text2img} & 20 & 3,28\% & \texttt{15-19} & 26 & 4,26\% & Độ lệch chuẩn ($\sigma$) & 0,1775 \\
+    Giới tính Nữ (\texttt{female}) & 345 & 56,56\% & \texttt{20-29} & 199 & 32,62\% & Phân vị $P_{75}$ & 0,3779 \\
+    Giới tính Nam (\texttt{male}) & 265 & 43,44\% & \texttt{30-39} & 108 & 17,70\% & Cực đại ($\max$) & 0,5989 \\
+    Tập Train ($H_1+H_2$) & 518 & 84,92\% & \texttt{40-49} & 76 & 12,46\% & Nhiệt độ Vòng 1 ($T_1$) & 3,5048 \\
+    Tập Test ($H_1+H_2$) & 92 & 15,08\% & \texttt{50-69} & 59 & 9,67\% & Nhiệt độ Vòng 2 ($T_2$) & 2,4273 \\
+    \textbf{Tổng hợp} & \textbf{610} & \textbf{100,00\%} & \texttt{70-120} & 9 & 1,48\% & \multicolumn{2}{l}{Ngưỡng bất định $\delta = 0{,}10$} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig16_hard_samples_breakdown.pdf}
+  \caption{Phân bố 610 mẫu khó theo vòng khai thác, tiêu chí khai thác (FN/Bất định), chế độ sinh ảnh và phổ điểm xác suất hiệu chuẩn}
+  \label{fig:hard_samples_breakdown}
+\end{figure}
+
+\FloatBarrier
+\subsection{Kiểm toán Sai số Loại II: Khuyết tật sinh học lọt lưới bộ dò hình học}
+
+Song song với việc đánh lừa bộ phân loại Deepfake, quá trình thanh tra trực quan (\path{VISUAL_ANATOMICAL_ARTIFACT_AUDIT_REPORT.md}) trên các mẫu vượt qua tầng hình học cho thấy một hiện tượng \emph{Sai số Loại II} (\emph{Type II Leakage}) đáng lưu ý (Hình~\ref{fig:biological_defects}): các bộ dò khuôn mặt cổ điển như Haar Cascade $24\times 24$ (hoặc thậm chí bộ dò khung bao thuần túy) chỉ kiểm tra tương phản hình chữ nhật thô giữa hốc mắt, sống mũi và vùng má mà không hiểu cấu trúc giải phẫu vi mô. Vì vậy, năm dạng khuyết tật sinh học vẫn có thể lọt lưới khi đạt đủ độ nét và diện tích:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Biến dạng mống mắt và đồng tử (\emph{Melted Irises / Coloboma})}: Tương phản tổng thể của hốc mắt vẫn bình thường nhưng hai đồng tử mất đối xứng tròn hoặc chảy nhòe vào lòng trắng.
+  \item \textbf{Lác mắt phân kỳ (\emph{Strabismus / Divergent Gaze})}: Hai mắt nhìn về hai hướng khác nhau do thiếu ràng buộc phối hợp góc nhìn trong UNet, nhưng từng cửa sổ mắt riêng lẻ vẫn khớp mẫu Haar.
+  \item \textbf{Bất thường hàm răng (\emph{Asymmetric / Extra Teeth})}: Khối lượng răng quá dày, dính liền thành dải trắng hoặc mất đối xứng đường giữa khi cười.
+  \item \textbf{Hòa lẫn lông mi và bóng ma viền mắt (\emph{Eyelash Fusion / Ghosting})}: Xuất hiện đặc biệt ở các mẫu ghép mặt nạ \texttt{periocular} cắt ngang sống mũi.
+  \item \textbf{Bề mặt da nhựa hoặc nhòe lỗ chân lông (\emph{Plasticity / Porous Smearing})}: Vùng da má mất kết cấu vi mô tự nhiên nhưng biên tóc và mắt vẫn tạo phương sai Laplacian đủ lớn để qua cửa độ nét.
+\end{enumerate}
+
+Bảng~\ref{tab:haar_type2_leakage} tổng hợp cơ chế lọt lưới của năm nhóm khuyết tật sinh học qua bộ dò Haar Cascade $24\times 24$ và tác động trực tiếp của chúng lên chất lượng tập dữ liệu nếu không có lớp kiểm toán bổ trợ.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Phân tích điểm mù Sai số Loại II của bộ dò Haar Cascade đối với 5 nhóm khuyết tật giải phẫu vi mô}
+  \label{tab:haar_type2_leakage}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}L{2.8cm} L{3.1cm} L{2.8cm} c Y@{}}
+    \toprule
+    \textbf{Dạng khuyết tật} & \textbf{Hành vi của Haar Cascade} & \textbf{Quyết định Curation Gate} & \textbf{Trạng thái} & \textbf{Hệ quả pháp y} \\
+    \midrule
+    Mống mắt chảy / Coloboma & Nhận diện tương phản hốc mắt bình thường & Độ nét tiền kiểm $>3{,}5$, diện tích đạt & Lọt lưới & Gây nhiễu đặc trưng vùng mắt nếu dùng thuần túy để huấn luyện. \\
+    Lác mắt phân kỳ & Khớp từng cửa sổ mắt riêng lẻ & Không kiểm tra góc nhìn hai mắt & Lọt lưới & Tạo mâu thuẫn ngữ nghĩa nhãn khuôn mặt tự nhiên. \\
+    Răng bất thường / dính dải & Chỉ dò tương phản miệng--cằm thô & Không kiểm tra đếm răng & Lọt lưới & Dễ bị lộ bằng mắt người nhưng qua mặt cổng hình học. \\
+    Hòa lẫn lông mi / bóng ma & Thỏa mãn ngưỡng sáng tối quanh mi & Biên ngoài vùng $r_{\text{blur}}=18$ đạt & Lọt lưới & Thường xuất hiện ở chế độ mặt nạ \texttt{periocular}. \\
+    Da nhựa / nhòe lỗ chân lông & Độ nét tổng thể đạt nhờ tóc và mắt & Yêu cầu Cheek 2D-FFT bổ trợ & Lọt lưới & Thúc đẩy nhu cầu bổ sung phân tích phổ má Cheek 2D-FFT. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig17_biological_defects.jpg}
+  \caption{Minh họa 4 dạng bất thường giải phẫu điển hình trên mẫu khó Inpainting (mắt \& phản quang giác mạc, vành tai \& sụn, hàm răng unitooth, vùng má làm mịn) lọt qua tầng kiểm tra hình học thuần túy}
+  \label{fig:biological_defects}
+\end{figure}
+
+\FloatBarrier
+\subsection{Bệnh lý suy biến đơn lớp và kiến trúc Challenge Vault (184 ảnh)}
+
+Trong thiết kế ban đầu của bộ kiểm thử thử thách tích lũy (\path{cumulative_challenge_test.jsonl}), hệ thống chỉ nối tiếp các lát cắt 15\% mẫu khó ($H_r^{\text{test}}$) mà không ghép kèm ảnh thật đối chứng ($N_{\text{real}} = 0$). Kiểm toán toán học (\path{AGENT_8_EVALUATION_METRICS_CALIBRATION_AUDIT_REPORT.md}) chỉ ra một bệnh lý nghiêm trọng của thống kê Wilcoxon--Mann--Whitney khi đánh giá ROC-AUC:
+\begin{equation}
+  \operatorname{AUC} = \frac{1}{N_{\text{pos}} N_{\text{neg}}} \sum_{i \in \mathcal{I}^+} \sum_{j \in \mathcal{I}^-} \left[\mathbb{1}(s_i > s_j) + \frac{1}{2}\mathbb{1}(s_i = s_j)\right].
+  \label{eq:wmw_auc}
+\end{equation}
+Khi $N_{\text{neg}} = 0$, mẫu số $N_{\text{pos}} N_{\text{neg}}$ bị triệt tiêu bằng $0$, khiến ROC-AUC không xác định về mặt toán học; tuy nhiên nhánh dự phòng ban đầu trong \path{src/common/metrics.py} từng cài đặt \texttt{if n\_pos == 0 or n\_neg == 0: return 1.0} (sau kiểm toán đã được sửa về \texttt{float("nan")} tại dòng 131--132 của \path{src/common/metrics.py}). Hệ quả là nhật ký lịch sử \path{closed_loop_metrics.json} từng ghi nhận \textbf{ROC-AUC = 1,000} giả tạo cho cả Vòng 1 và Vòng 2 trên Challenge Vault ngay cả khi \textbf{Accuracy = 0,0\%} và \textbf{Bypass Rate = 100,0\%}!
+
+Để khắc phục triệt để suy biến đơn lớp này, nhóm thiết lập quy chuẩn ghép cặp 1:1 bất biến: lấy toàn bộ \textbf{92 mẫu giả khó} từ hai vòng ($85$ ở Vòng 1 + $7$ ở Vòng 2) ghép cân bằng với \textbf{92 ảnh chân dung thật} tách riêng từ \path{test_reals.jsonl} (đảm bảo không trùng danh tính với tập huấn luyện), tạo thành bộ \textbf{Challenge Vault (184 ảnh)} hoàn chỉnh (Hình~\ref{fig:challenge_vault_sheet}). Nhờ $N_{\text{pos}} = N_{\text{neg}} = 92$, cả ROC-AUC, Precision, Recall lẫn FPR đều khôi phục đầy đủ ý nghĩa thống kê.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig18_challenge_vault_sheet.jpg}
+  \caption{Bảng trưng bày toàn bộ 92 mẫu giả khó (85 Vòng 1 + 7 Vòng 2) trong bộ Challenge Vault 184 ảnh (ghép cân bằng 1:1 với 92 ảnh thật đối chứng từ \texttt{test\_reals.jsonl})}
+  \label{fig:challenge_vault_sheet}
+\end{figure}
+
+\FloatBarrier

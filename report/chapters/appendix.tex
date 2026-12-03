@@ -1,0 +1,342 @@
+\chaptersec{Cấu hình YAML sản xuất}{CẤU HÌNH YAML SẢN XUẤT ĐỐI CHIẾU TỪ THƯ MỤC CONFIGS}
+\label{app:configs}
+
+Phụ lục này trích xuất đầy đủ các khóa cấu hình (rút gọn chú thích và gộp danh sách ngắn) từ ba tệp YAML chuẩn sản xuất (\emph{Single Source of Truth}) điều khiển quá trình sinh dữ liệu, học chủ động đóng vòng và huấn luyện bộ phát hiện DINOv2 ViT-S/14.
+
+{\setstretch{0.96}
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize, aboveskip=3pt, belowskip=3pt, caption={Cấu hình \texttt{configs/dataset\_factory.yaml} (74 dòng rút gọn từ 87 dòng gốc).}]
+seed: 42
+
+paths:
+  raw_manifest: "data/raw/manifest.jsonl"
+  synthetic_dir: "data/synthetic"
+  fake_manifest: "data/synthetic/fake_manifest.jsonl"
+  curated_manifest: "data/synthetic/curated_manifest.jsonl"
+  curation_report: "data/synthetic/curation_report.jsonl"
+  hard_dir: "data/hard_samples"
+  hard_manifest: "data/hard_samples/hard_samples_manifest.jsonl"
+  annotated_manifest: "data/synthetic/annotated_synthetic_manifest.jsonl"
+  benchmarks_dir: "data/benchmarks"
+  stats_file: "data/dataset_statistics.json"
+  gallery_image: "experiments/predictions/real_vs_synthetic_gallery.png"
+
+generation:
+  model_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+  inpaint_model_id: "stable-diffusion-v1-5/stable-diffusion-inpainting"
+  modes:
+    - "sd_img2img"
+    - "sd_inpaint"
+    - "sd_text2img"
+  num_per_real: 1
+  max_real_samples: 150
+  steps: 20
+  guidance_scale: 6.2
+  img2img_strength: 0.30
+  image_size:
+    - 512
+    - 512
+  negative_prompt: "blurry, distorted face, bad anatomy, deformed eyes, extra fingers, cartoon, 3d render, doll, oversaturated, plastic skin, mutation, cropped forehead, unitooth, out of frame"
+  inpaint_mask_box:
+    - 0.30
+    - 0.25
+    - 0.70
+    - 0.75
+
+curation:
+  reference_quantile_sharpness: 0.05
+  clip:
+    enabled: true
+    model_id: "openai/clip-vit-base-patch32"
+    min_score: 0.20
+  face_check:
+    backend: "yunet"
+  dedup: true
+  perceptual_dedup_threshold: 2
+  extended_audit: true
+
+hardness:
+  method: "real_manifold"
+  backbone_id: "facebook/dinov2-small"
+  k_neighbors: 5
+  reference_quantile: 0.50
+  detector_checkpoint: "experiments/checkpoints/baseline_d0_best.pt"
+  detector_tau: 0.50
+  batch_size: 16
+  max_real_reference: 150
+
+benchmarks:
+  split_ratios:
+    train: 0.70
+    val: 0.15
+    test: 0.15
+  stages:
+    - name: "D0_baseline"
+      train_sources: ["baseline", "synthetic"]
+      oversample_hard: 1
+    - name: "D1_augmented"
+      train_sources: ["baseline", "synthetic"]
+      oversample_hard: 1
+    - name: "D2_hard_boosted"
+      train_sources: ["baseline", "synthetic", "hard_sample"]
+      oversample_hard: 2
+\end{lstlisting}
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize, aboveskip=3pt, belowskip=3pt, caption={Cấu hình \texttt{configs/active\_learning.yaml} (48 dòng rút gọn từ 59 dòng gốc).}]
+seed: 42
+device: "cuda"
+
+paths:
+  train_reals: "data/partitions/train_reals.jsonl"
+  val_manifest: "data/benchmarks/D0_baseline/val.jsonl"
+  test_manifest: "data/benchmarks/D0_baseline/test.jsonl"
+  base_dir: "data/active_learning"
+  checkpoints_dir: "experiments/checkpoints"
+  logs_dir: "experiments/logs"
+  cumulative_challenge_manifest: "data/active_learning/cumulative_challenge_test.jsonl"
+
+loop:
+  num_rounds: 2
+  candidates_per_round: 60
+  resume: true
+
+budget:
+  min_mode_ratio: 0.15
+  exploration_floor: 0.20
+  modes: ["sd_text2img", "sd_inpaint", "sd_img2img"]
+  regions: ["periocular", "lips", "full"]
+
+hardness:
+  decision_threshold: 0.50
+  uncertainty_window: 0.10
+  min_hard_samples: 2
+  min_cosine_distance: 0.05
+  temperature_calibration:
+    enabled: true
+    max_iter: 50
+    lr: 0.05
+
+attribution:
+  smoothing_alpha: 1.0
+  smoothing_beta: 1.0
+  prompt_temperature: 0.70
+  prompt_exploration_floor: 0.15
+
+retraining:
+  epochs_per_round: 5
+  batch_size: 16
+  learning_rate: 2.0e-4
+  hard_sample_loss_weight: 2.0
+  unfreeze_last_n_blocks: 1
+
+challenge_split:
+  test_ratio: 0.15
+\end{lstlisting}
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize, aboveskip=3pt, belowskip=3pt, caption={Cấu hình \texttt{configs/detector\_training.yaml} (42 dòng rút gọn từ 49 dòng gốc).}]
+model:
+  name: "deepfake_image_detector"
+  spatial_backbone: "dinov2_small"
+  pretrained: true
+  num_classes: 1
+  dropout: 0.3
+  image_size: 512
+  patch_size: 14
+
+training_stages:
+  m0_baseline:
+    unfreeze_last_n_blocks: 0
+    epochs: 5
+    learning_rate: 2.0e-4
+    hard_sample_loss_weight: 1.0
+    hard_sample_oversample_factor: 1
+
+  active_learning:
+    unfreeze_last_n_blocks: 1
+    epochs: 5
+    learning_rate: 2.0e-4
+    backbone_learning_rate: 2.0e-5
+    weight_decay: 1.0e-4
+    hard_sample_loss_weight: 1.15
+    hard_sample_oversample_factor: 1
+    batch_size: 16
+    device: "cuda"
+    use_amp: true
+    amp_dtype: "bfloat16"
+    clip_grad_norm: 1.0
+    loss_epsilon: 1.0e-8
+
+data:
+  target_size: [512, 512]
+  batch_size: 16
+  num_workers: 2
+  pin_memory: true
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  identity_disjoint: true
+  seed: 42
+\end{lstlisting}
+}
+
+\chaptersec{Kết quả 34 thuật toán Universal Benchmark}{KẾT QUẢ ĐẦY ĐỦ 34 THUẬT TOÁN TRÊN UNIVERSAL BENCHMARK}
+\label{app:universal34}
+
+Bảng~\ref{tab:universal_34methods} báo cáo chi tiết Fake Recall (\%) của cả 5 mô hình ($M_0, M_1, M_2, M_2^*, M_3$) trên toàn bộ 34 thuật toán sinh ảnh giả thuộc 8 họ công nghệ ($N = 300$ mẫu/thuật toán, tổng $10.200$ ảnh giả) ở chuẩn nội suy LANCZOS $512 \to 504$\,px.
+
+{\renewcommand{\arraystretch}{0.88}
+\scriptsize\setlength{\tabcolsep}{3pt}\setlength{\aboverulesep}{1.5pt}\setlength{\belowrulesep}{1.5pt}
+\begin{longtable}{@{}L{3.5cm} L{2.4cm} r r r r r r@{}}
+  \caption{Fake Recall (\%) trên từng thuật toán trong số 34 phương pháp của Universal Benchmark (chuẩn $512\to 504$\,px)}
+  \label{tab:universal_34methods} \\
+  \toprule
+  \textbf{Họ công nghệ} & \textbf{Thuật toán} & \textbf{Mẫu} & \textbf{$M_0$} & \textbf{$M_1$} & \textbf{$M_2$} & \textbf{$M_2^*$} & \textbf{$M_3$} \\
+  \midrule
+  \endfirsthead
+  \multicolumn{8}{@{}l}{\scriptsize\itshape Bảng~\thetable{} (tiếp theo)} \\[2pt]
+  \toprule
+  \textbf{Họ công nghệ} & \textbf{Thuật toán} & \textbf{Mẫu} & \textbf{$M_0$} & \textbf{$M_1$} & \textbf{$M_2$} & \textbf{$M_2^*$} & \textbf{$M_3$} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \bottomrule
+  \endlastfoot
+  AutoEncoders / VAEs & VQGAN & 300 & 30,67\% & 6,67\% & 20,00\% & 3,00\% & \textbf{43,67\%} \\
+  \midrule
+  Diffusion Baselines & \texttt{ddim} & 300 & 3,00\% & \textbf{38,33\%} & 17,00\% & 13,00\% & \textbf{38,33\%} \\
+  \midrule
+  Diffusion Transformers & DiT & 300 & 0,33\% & 2,67\% & 3,67\% & 0,67\% & \textbf{5,00\%} \\
+  Diffusion Transformers & RDDM & 300 & 0,00\% & 0,67\% & 0,00\% & 0,00\% & \textbf{4,00\%} \\
+  Diffusion Transformers & SiT & 300 & 1,33\% & 7,00\% & 8,00\% & 1,67\% & \textbf{9,67\%} \\
+  Diffusion Transformers & \texttt{pixart} & 300 & 17,67\% & 38,33\% & 33,33\% & 17,00\% & \textbf{60,33\%} \\
+  \midrule
+  Face Swapping & \texttt{blendface} & 300 & 0,33\% & 2,67\% & \textbf{3,00\%} & 1,67\% & \textbf{3,00\%} \\
+  Face Swapping & \texttt{danet} & 300 & 6,33\% & 19,00\% & 25,00\% & 11,33\% & \textbf{50,33\%} \\
+  Face Swapping & \texttt{facedancer} & 300 & 0,33\% & 7,67\% & 8,00\% & 2,67\% & \textbf{12,00\%} \\
+  Face Swapping & \texttt{faceswap} & 300 & 1,00\% & 3,33\% & 1,00\% & 1,00\% & \textbf{4,00\%} \\
+  Face Swapping & \texttt{fsgan} & 300 & 0,33\% & 3,00\% & \textbf{4,00\%} & 1,33\% & \textbf{4,00\%} \\
+  Face Swapping & \texttt{inswap} & 300 & 0,00\% & 2,67\% & 1,67\% & 0,67\% & \textbf{3,33\%} \\
+  Face Swapping & \texttt{mobileswap} & 300 & 0,00\% & 4,67\% & 3,33\% & 1,00\% & \textbf{6,00\%} \\
+  Face Swapping & \texttt{simswap} & 300 & 0,33\% & 4,00\% & 4,00\% & 2,67\% & \textbf{5,67\%} \\
+  Face Swapping & \texttt{uniface} & 300 & 0,67\% & 9,67\% & 7,67\% & 2,67\% & \textbf{11,67\%} \\
+  \midrule
+  GAN Architectures & StyleGAN2 & 300 & 90,00\% & 90,67\% & 90,33\% & 76,00\% & \textbf{100,00\%} \\
+  GAN Architectures & StyleGAN3 & 300 & 6,67\% & 57,00\% & 35,67\% & 33,00\% & \textbf{62,67\%} \\
+  GAN Architectures & StyleGANXL & 300 & 0,00\% & 2,00\% & 1,33\% & 0,00\% & \textbf{2,33\%} \\
+  GAN Architectures & \texttt{stargan} & 300 & 47,00\% & 33,67\% & 42,33\% & 16,67\% & \textbf{58,00\%} \\
+  GAN Architectures & \texttt{styleclip} & 300 & 64,67\% & 63,67\% & 88,67\% & 39,00\% & \textbf{92,67\%} \\
+  \midrule
+  GAN Inversion & \texttt{e4e} & 300 & 91,67\% & 95,67\% & \textbf{98,67\%} & 85,33\% & \textbf{98,67\%} \\
+  GAN Inversion & \texttt{e4s} & 300 & 1,67\% & 4,33\% & 2,67\% & 2,00\% & \textbf{13,67\%} \\
+  \midrule
+  Latent Diffusion & \texttt{sd2.1} & 300 & 26,00\% & 35,33\% & 45,67\% & 22,33\% & \textbf{55,67\%} \\
+  \midrule
+  Reenactment & MRAA & 300 & 0,00\% & 1,67\% & 4,67\% & 0,00\% & \textbf{5,33\%} \\
+  Reenactment & \texttt{facevid2vid} & 300 & 0,00\% & 8,00\% & 5,67\% & 2,00\% & \textbf{17,67\%} \\
+  Reenactment & \texttt{fomm} & 300 & 0,00\% & 1,67\% & 3,00\% & 0,00\% & \textbf{3,67\%} \\
+  Reenactment & \texttt{hyperreenact} & 300 & 0,33\% & 14,67\% & 14,33\% & 4,67\% & \textbf{36,33\%} \\
+  Reenactment & \texttt{lia} & 300 & 0,00\% & 6,33\% & 8,00\% & 1,67\% & \textbf{8,67\%} \\
+  Reenactment & \texttt{mcnet} & 300 & 7,67\% & 22,00\% & 27,00\% & 14,00\% & \textbf{49,33\%} \\
+  Reenactment & \texttt{one\_shot\_free} & 300 & 0,67\% & 0,67\% & 0,67\% & 0,00\% & \textbf{1,00\%} \\
+  Reenactment & \texttt{pirender} & 300 & 0,00\% & 1,00\% & \textbf{1,33\%} & 0,00\% & 1,00\% \\
+  Reenactment & \texttt{sadtalker} & 300 & 0,00\% & 2,67\% & \textbf{3,00\%} & 1,00\% & 2,00\% \\
+  Reenactment & \texttt{tpsm} & 300 & 7,00\% & 23,00\% & 30,33\% & 15,67\% & \textbf{55,00\%} \\
+  Reenactment & \texttt{wav2lip} & 300 & 0,00\% & 2,33\% & \textbf{3,33\%} & 1,00\% & 3,00\% \\
+\end{longtable}
+}
+
+\chaptersec{Danh mục 40 tệp kiểm thử (269 ca)}{DANH MỤC 40 TỆP KIỂM THỬ TỰ ĐỘNG (269 CA KIỂM THỬ)}
+\label{app:tests}
+
+Bảng~\ref{tab:all_40_tests} liệt kê đầy đủ 40 tệp kiểm thử tự động thu thập trực tiếp từ lệnh \texttt{pytest --collect-only -q}, bảo chứng 269 ca kiểm thử (trong đó có 87 kiểm thử khói \texttt{make test-smoke}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Danh mục 40 tệp kiểm thử tự động trong \texttt{tests/} (tổng 269 ca kiểm thử)}
+  \label{tab:all_40_tests}
+  \renewcommand{\arraystretch}{1.10}
+  \scriptsize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} c l r c l r @{}}
+    \toprule
+    \textbf{STT} & \textbf{Đường dẫn tệp kiểm thử} & \textbf{Ca} & \textbf{STT} & \textbf{Đường dẫn tệp kiểm thử} & \textbf{Ca} \\
+    \midrule
+    1 & \path{tests/test_acceptance_presentation.py} & 4 & 21 & \path{tests/test_models.py} & 4 \\
+    2 & \path{tests/test_block1_baseline.py} & 6 & 22 & \path{tests/test_notebook_migration.py} & 1 \\
+    3 & \path{tests/test_budget_controller.py} & 4 & 23 & \path{tests/test_notebook_outputs.py} & 12 \\
+    4 & \path{tests/test_calibrated_mining.py} & 3 & 24 & \path{tests/test_notebook_suite_integrity.py} & 4 \\
+    5 & \path{tests/test_calibration.py} & 3 & 25 & \path{tests/test_objective_hardness.py} & 1 \\
+    6 & \path{tests/test_checkpoint.py} & 1 & 26 & \path{tests/test_pipelines.py} & 20 \\
+    7 & \path{tests/test_closed_loop_active_learning.py} & 9 & 27 & \path{tests/test_presentation_deck.py} & 9 \\
+    8 & \path{tests/test_config.py} & 3 & 28 & \path{tests/test_prompt_engine.py} & 10 \\
+    9 & \path{tests/test_data.py} & 2 & 29 & \path{tests/test_provenance.py} & 4 \\
+    10 & \path{tests/test_docs_zero_hardcode.py} & 2 & 30 & \path{tests/test_raw_ingestion.py} & 3 \\
+    11 & \path{tests/test_dynamic_masking.py} & 4 & 31 & \path{tests/test_realimage_generation.py} & 3 \\
+    12 & \path{tests/test_end_to_end_showcase.py} & 8 & 32 & \path{tests/test_runtime_device.py} & 3 \\
+    13 & \path{tests/test_extended_image_audit.py} & 15 & 33 & \path{tests/test_sd_benchmark.py} & 11 \\
+    14 & \path{tests/test_hardness.py} & 7 & 34 & \path{tests/test_sd_image_demo.py} & 8 \\
+    15 & \path{tests/test_image_curation.py} & 15 & 35 & \path{tests/test_splits.py} & 7 \\
+    16 & \path{tests/test_image_data.py} & 6 & 36 & \path{tests/test_stable_diffusion.py} & 9 \\
+    17 & \path{tests/test_image_detector.py} & 12 & 37 & \path{tests/test_transforms.py} & 2 \\
+    18 & \path{tests/test_iterative_framework.py} & 2 & 38 & \path{tests/test_ui_showcase.py} & 20 \\
+    19 & \path{tests/test_live_sd_worker.py} & 9 & 39 & \path{tests/test_unified_suite_builder.py} & 8 \\
+    20 & \path{tests/test_metrics.py} & 10 & 40 & \path{tests/test_visualizer.py} & 5 \\
+    \midrule
+    \multicolumn{5}{r}{\textbf{Tổng cộng (40 tệp kiểm thử):}} & \textbf{269} \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\chaptersec{Phân tầng 36 biểu đồ khoa học}{PHÂN TẦNG HỆ THỐNG 36 BIỂU ĐỒ KHOA HỌC}
+\label{app:figures}
+
+Toàn bộ 36 hình vẽ dữ liệu thực nghiệm (\path{fig01}--\path{fig36}) được tạo trực tiếp bằng \path{scripts/build_report_figures.py} (20 biểu đồ vector PDF và 16 bảng ảnh JPEG $q=92$; cộng thêm 3 sơ đồ kiến trúc vector TikZ là Hình~\ref{fig:tikz_master_pipeline}, Hình~\ref{fig:tikz_data_flow} và Hình~\ref{fig:dinov2_tikZ_arch} tạo thành 39 hình trong Danh mục hình). Tất cả các biểu đồ Matplotlib đều vượt qua kiểm tra không chồng chéo nhãn văn bản (\texttt{assert\_no\_text\_overlap}). Bảng~\ref{tab:figure_inventory} liệt kê đầy đủ theo chương.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Danh mục kỹ thuật 36 hình vẽ khoa học trong \texttt{report/media/}}
+  \label{tab:figure_inventory}
+  \renewcommand{\arraystretch}{1.01}
+  \scriptsize\setlength{\tabcolsep}{3pt}
+  \begin{tabularx}{\textwidth}{@{}c L{6.2cm} c Y@{}}
+    \toprule
+    \textbf{Chương} & \textbf{Tên tệp hình vẽ} & \textbf{Định dạng} & \textbf{Nội dung chuyên môn} \\
+    \midrule
+    1 & \path{fig01_golden_scorecard.pdf} & Vector PDF & Bảng điểm tổng hợp qua các kho kiểm thử \\
+    2 & \path{fig02_soft_mask_feathering.jpg} & JPEG ($q=92$) & Minh họa trực quan cơ chế làm mịn biên Soft-Mask \\
+    2 & \path{fig03_m0_baseline_collapse.pdf} & Vector PDF & Sụp đổ Recall của mô hình $M_0$ trên 5 kịch bản \\
+    3 & \path{fig04_eda_real_demographics.pdf} & Vector PDF & Phân bố nhân khẩu học 4.000 ảnh FFHQ/CelebA-HQ \\
+    3 & \path{fig05_ffhq_vs_celebahq_bias.pdf} & Vector PDF & Hồ sơ quang học, độ nét và kênh RGB FFHQ vs CelebA \\
+    3 & \path{fig06_real_representative_gallery.jpg} & JPEG ($q=92$) & Bảng trưng bày ảnh chân dung thật chuẩn hóa \\
+    3 & \path{fig07_dual_engine_3modes_zoom.jpg} & JPEG ($q=92$) & Đối chứng 3 chế độ sinh SD 1.5 và RV5.1 (zoom) \\
+    3 & \path{fig08_rv51_subject_strips.jpg} & JPEG ($q=92$) & Dải đối chứng đa tác vụ của RealisticVision v5.1 \\
+    3 & \path{fig09_sd15_real_syn_hard_gallery.jpg} & JPEG ($q=92$) & Lưới so sánh ảnh thật, tổng hợp và mẫu khó SD 1.5 \\
+    4 & \path{fig10_mask_anatomy.jpg} & JPEG ($q=92$) & Giải phẫu hình học 3 vùng mặt nạ inpainting \\
+    4 & \path{fig11_text2img_ablation_audit.jpg} & JPEG ($q=92$) & Tiền kiểm trực quan Text2Img (CFG, Neg, Solver) \\
+    4 & \path{fig12_preflight_ablation_curves.pdf} & Vector PDF & Đường cong hội tụ PSNR và Strength ablation \\
+    4 & \path{fig13_prompt_quota_evolution.pdf} & Vector PDF & Dịch chuyển tỷ trọng prompt và ngân sách Vòng 2 \\
+    5 & \path{fig14_curation_funnel_deep_audit.pdf} & Vector PDF & Phễu kiểm duyệt \texttt{ImageCurationGate} 12.545 ảnh \\
+    5 & \path{fig15_ycbcr_skin_and_cheek_fft.pdf} & Vector PDF & Tỷ lệ da YCbCr và phổ cao tần má Cheek 2D-FFT \\
+    6 & \path{fig16_hard_samples_breakdown.pdf} & Vector PDF & Giải phẫu 610 mẫu khó (R1 566 + R2 44) \\
+    6 & \path{fig17_biological_defects.jpg} & JPEG ($q=92$) & 4 dạng bất thường giải phẫu lọt lưới Haar \\
+    6 & \path{fig18_challenge_vault_sheet.jpg} & JPEG ($q=92$) & Bảng 92 mẫu giả khó Challenge Vault (184 ảnh) \\
+    7 & \path{fig19_active_learning_breakthrough.pdf} & Vector PDF & Đột phá Challenge Vault ($8{,}70\% \to 98{,}91\%$) \\
+    7 & \path{fig20_closed_loop_attribution.pdf} & Vector PDF & Quy kết đóng góp các mô-đun vòng lặp \\
+    8 & \path{fig21_d3_clean_partition.pdf} & Vector PDF & Phân vùng sạch \texttt{D3\_clean} và Unseen RV5.1 \\
+    8 & \path{fig22_m2star_rv51_profiling.pdf} & Vector PDF & Hồ sơ điểm mù $M_2^*$ trên 6.000 ảnh RV5.1 \\
+    9 & \path{fig23_quad_vault_5models.pdf} & Vector PDF & Đối chiếu 5 mô hình trên Quadruple Vault \\
+    9 & \path{fig24_m3_convergence.pdf} & Vector PDF & Đường cong hội tụ 6 epoch của Champion $M_3$ \\
+    9 & \path{fig25_m3_live_inference.jpg} & JPEG ($q=92$) & Suy luận trực tiếp $M_3$ trên Unseen RV5.1 \\
+    10 & \path{fig26_universal_families_and_quality.pdf} & Vector PDF & Cấu trúc 8 họ Universal Benchmark (20.400 ảnh) \\
+    10 & \path{fig27_universal_representative_gallery.jpg} & JPEG ($q=92$) & Mẫu đại diện 8 họ công nghệ \\
+    10 & \path{fig28_universal_34methods_heatmap.pdf} & Vector PDF & Bản đồ nhiệt 34 thuật toán trên 5 mô hình \\
+    10 & \path{fig29_universal_global_and_family.pdf} & Vector PDF & Chỉ số toàn cục và theo họ Universal \\
+    10 & \path{fig30_universal_roc_pr_threshold.pdf} & Vector PDF & Đường cong ROC, PR và dải ngưỡng eKYC \\
+    10 & \path{fig31_resolution_504_vs_224.jpg} & JPEG ($q=92$) & Tác động chuẩn $504$\,px so với $224$\,px \\
+    11 & \path{fig32_dinov2_param_audit.pdf} & Vector PDF & Kiểm toán 22,06M tham số DINOv2 ViT-S/14 \\
+    11 & \path{fig33_dinov2_attention_xai.jpg} & JPEG ($q=92$) & Bản đồ chú ý XAI Block 11 \\
+    12 & \path{fig34_streamlit_heldout.jpg} & JPEG ($q=92$) & Streamlit Studio: Held-out Explorer \\
+    12 & \path{fig35_streamlit_xray.jpg} & JPEG ($q=92$) & Streamlit Studio: Forensic X-Ray (519 ms) \\
+    12 & \path{fig36_streamlit_live_batch.jpg} & JPEG ($q=92$) & Streamlit Studio: Live Batch Audit \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

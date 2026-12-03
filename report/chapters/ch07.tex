@@ -1,0 +1,153 @@
+\chaptersec{Học chủ động đóng vòng và Hiệu chuẩn nhiệt độ}{HỌC CHỦ ĐỘNG ĐÓNG VÒNG, HIỆU CHUẨN NHIỆT ĐỘ VÀ ĐIỀU PHỐI NGÂN SÁCH}
+\label{sec:ch7}
+
+\subsection{Cơ chế \texttt{CalibratedHardMiner} và hiệu chuẩn nhiệt độ L-BFGS}
+
+Để khắc phục điểm mù của mô hình cơ sở $M_0$ trước ảnh làm mịn biên mềm mà không phải gán nhãn thủ công hay sinh dữ liệu dàn trải tốn kém, nhóm xây dựng vòng lặp học chủ động đóng vòng (\emph{Closed-Loop Active Learning}) gồm ba mô-đun liên kết chặt chẽ: \texttt{CalibratedHardMiner}, \texttt{AdaptiveBudgetController} và \texttt{PromptGrammarEngine}.
+
+Trước khi khai thác mẫu khó ở mỗi vòng $r$, các mạng ViT huấn luyện bằng mất mát Cross-Entropy thường rơi vào trạng thái \emph{quá tự tin} (\emph{logit overconfidence}) với sai số hiệu chuẩn kỳ vọng (ECE)~\cite{naeini2015ece} tăng cao: chuẩn trọng số đầu phân loại tăng lớn đẩy logit $z(x) \in \mathbb{R}$ ra xa $0$ ngay cả trên các mẫu biên. Mô-đun \texttt{CalibratedHardMiner} (Thuật toán~\ref{alg:calibrated_miner}) áp dụng phương pháp hiệu chuẩn nhiệt độ (\emph{Temperature Scaling})~\cite{guo2017calibration} bằng thuật toán tối ưu L-BFGS trên tập kiểm định để tìm hệ số vô hướng $T^* > 0$ cực tiểu hóa Negative Log-Likelihood (NLL):
+\begin{align}
+  T^* &= \arg\min_{T > 0} \left\{ -\frac{1}{N_{\text{val}}} \sum_{i=1}^{N_{\text{val}}} \Bigl[ y_i \ln \sigma(z_i / T) + (1 - y_i) \ln\bigl(1 - \sigma(z_i / T)\bigr) \Bigr] \right\}, \nonumber \\
+  \hat{p}_T(x) &= \sigma\!\left(\frac{z(x)}{T^*}\right).
+  \label{eq:temp_scaling}
+\end{align}
+
+Trong chu trình đóng vòng sản xuất, nhiệt độ tối ưu giảm đều qua các vòng ($T_1 = 3{,}5048$ ở Vòng 1 xuống $T_2 = 2{,}4273$ ở Vòng 2; tương ứng với xu hướng $T = 3{,}1617 \to 2{,}1681$ ghi nhận trong báo cáo kiểm toán \path{AGENT_8_EVALUATION_METRICS_CALIBRATION_AUDIT_REPORT.md}, tức giảm $\sim 31\%$). Điều này chứng tỏ việc bổ sung mẫu khó với trọng số mất mát tăng cường đóng vai trò như một bộ điều chuẩn logit ngầm, kéo phân phối xác suất về gần thực tế hơn. Định lý~\ref{thm:temp_invariance} dưới đây chứng minh tính chất toán học kép của phép hiệu chuẩn này.
+
+\needspace{8\baselineskip}
+\begin{theorem}[Bất biến âm tính giả và mở rộng cửa sổ bất định dưới hiệu chuẩn nhiệt độ]
+\label{thm:temp_invariance}
+Xét bộ phân loại nhị phân tại ngưỡng $\tau = 0{,}50$ và bất kỳ hệ số nhiệt độ dương $T > 0$ nào:
+\begin{enumerate}[leftmargin=1.4em]
+  \item Tập hợp các mẫu âm tính giả (\emph{False Negatives}) hoàn toàn bất biến dưới phép co giãn nhiệt độ:
+  \begin{equation}
+    \bigl\{ x \in \mathcal{D}_{\text{fake}} \mid \hat{p}_T(x) < 0{,}50 \bigr\} \;=\; \bigl\{ x \in \mathcal{D}_{\text{fake}} \mid \hat{p}_1(x) < 0{,}50 \bigr\}.
+    \label{eq:fn_invariance}
+  \end{equation}
+  \item Ngược lại, cửa sổ bất định $|\hat{p}_T(x) - 0{,}50| \le \delta$ (với $\delta = 0{,}10$) mở rộng phi tuyến trong không gian xác suất thô $\hat{p}_1(x)$ theo tỷ lệ thuận với $T$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Hàm sigmoid $\sigma(u) = (1 + e^{-u})^{-1}$ là hàm đồng biến ngặt với $\sigma(0) = 0{,}50$ và đạo hàm $\partial \sigma(z/T)/\partial z = \frac{1}{T}\sigma(z/T)(1 - \sigma(z/T)) > 0$ với mọi $T > 0$. Do đó:
+\begin{multline*}
+  \hat{p}_T(x) < 0{,}50 \iff \sigma\!\left(\frac{z(x)}{T}\right) < \sigma(0) \iff \frac{z(x)}{T} < 0 \\
+  \iff z(x) < 0 \iff \hat{p}_1(x) < 0{,}50,
+\end{multline*}
+chứng minh vế (1). Đối với vế (2), điều kiện $|\sigma(z/T) - 0{,}50| \le \delta$ tại $\delta = 0{,}10$ tương đương $\sigma(z/T) \in [0{,}40,\, 0{,}60]$, suy ra miền logit:
+\[
+  z \in \Bigl[-T \ln(1{,}5),\, T \ln(1{,}5)\Bigr] \approx [-0{,}4055\,T,\, 0{,}4055\,T].
+\]
+Ánh xạ ngược về xác suất thô $\hat{p}_1 = \sigma(z)$ cho thấy: tại $T = 1{,}00$, cửa sổ thô là $[0{,}400,\, 0{,}600]$ (độ rộng $0{,}200$); tại $T = 2{,}1681$, cửa sổ mở rộng thành $[0{,}293,\, 0{,}707]$ (độ rộng $0{,}414$); và tại $T = 3{,}1617$, cửa sổ đạt $[0{,}217,\, 0{,}783]$ (độ rộng $0{,}566$, gấp $2{,}83\times$). Nhờ hiệu ứng này, \texttt{CalibratedHardMiner} thu bắt hiệu quả các ca vùng biên vốn bị che khuất bởi sự quá tự tin của logit thô.
+\end{proof}
+
+Bảng~\ref{tab:temp_window_sensitivity} định lượng sự mở rộng cửa sổ bất định theo năm mốc nhiệt độ thực nghiệm ghi nhận trong kiểm toán và vận hành đóng vòng.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Độ nhạy của cửa sổ bất định ($|\hat{p}_T - 0{,}50| \le 0{,}10$) trong không gian logit và xác suất thô theo nhiệt độ hiệu chuẩn $T$}
+  \label{tab:temp_window_sensitivity}
+  \renewcommand{\arraystretch}{1.15}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}c c c c c Y@{}}
+    \toprule
+    \textbf{$T$} & \textbf{Miền logit $[-T\ln 1{,}5,\, T\ln 1{,}5]$} & \textbf{Miền $\hat{p}_1$ thô} & \textbf{Độ rộng} & \textbf{Mở rộng} & \textbf{Ngữ cảnh ghi nhận} \\
+    \midrule
+    1,0000 & $[-0{,}4055,\, +0{,}4055]$ & $[0{,}400,\, 0{,}600]$ & 0,200 & $1{,}00\times$ & Tham chiếu chưa hiệu chuẩn \\
+    2,1681 & $[-0{,}8791,\, +0{,}8791]$ & $[0{,}293,\, 0{,}707]$ & 0,413 & $2{,}07\times$ & Vòng 2 (kiểm toán \texttt{AGENT\_8}) \\
+    2,4273 & $[-0{,}9842,\, +0{,}9842]$ & $[0{,}272,\, 0{,}728]$ & 0,456 & $2{,}28\times$ & Vòng 2 (đóng vòng sản xuất) \\
+    3,1617 & $[-1{,}2820,\, +1{,}2820]$ & $[0{,}217,\, 0{,}783]$ & 0,566 & $2{,}83\times$ & Vòng 1 (kiểm toán \texttt{AGENT\_8}) \\
+    3,5048 & $[-1{,}4211,\, +1{,}4211]$ & $[0{,}194,\, 0{,}806]$ & 0,611 & $3{,}06\times$ & Vòng 1 (đóng vòng sản xuất) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{algorithm}[htbp]
+  \caption{Khai thác mẫu khó có hiệu chuẩn và khử trùng lặp đa dạng (\texttt{CalibratedHardMiner})}
+  \label{alg:calibrated_miner}
+  \begin{algorithmic}[1]
+    \Require Tập ứng viên $\mathcal{C}_r$, mô hình $f_\theta$, tập $\mathcal{D}_{\text{val}}$, ngưỡng $\tau = 0{,}50$, $\delta = 0{,}10$, $\Delta_{\cos} = 0{,}05$
+    \Ensure Tập mẫu huấn luyện khó $H_r^{\text{train}}$ và tập giữ lại $H_r^{\text{test}}$
+    \State Khớp hệ số nhiệt độ $T_r^*$ trên logits của $\mathcal{D}_{\text{val}}$ theo~\eqref{eq:temp_scaling} bằng bộ tối ưu L-BFGS
+    \State Tính $\hat{p}_{T_r^*}(x)$ cho mọi $x \in \mathcal{C}_r$ (và vector đặc trưng chuẩn hóa $\phi(x) \in \mathbb{R}^{384}$ nếu bật khử trùng lặp)
+    \State Lọc tập ứng viên khó $\mathcal{H}_{\text{raw}} = \bigl\{ x \in \mathcal{C}_r \;\big|\; \hat{p}_{T_r^*}(x) < \tau \;\lor\; |\hat{p}_{T_r^*}(x) - \tau| \le \delta \bigr\}$
+    \State Khởi tạo $\mathcal{H}_{\text{div}} \leftarrow \mathcal{H}_{\text{raw}}$ (nếu có $\phi(x)$, lọc tuần tự theo khoảng cách cosine $1 - \phi(x)^\top \phi(u) \ge \Delta_{\cos}$)
+    \State Phân tách ngẫu nhiên 85\% / 15\% (\texttt{split\_hard\_samples}) để thu $(H_r^{\text{train}}, H_r^{\text{test}})$
+  \end{algorithmic}
+\end{algorithm}
+
+\FloatBarrier
+\subsection{Điều phối ngân sách AdaptiveBudgetController và PromptGrammarEngine}
+
+Thay vì chia đều ngân sách sinh ảnh ($1/3$ cho mỗi chế độ), bộ điều phối \texttt{AdaptiveBudgetController} (\path{src/pipelines/budget_controller.py}, Thuật toán~\ref{alg:budget_prompt}) cập nhật tỷ trọng chế độ ở Tầng 1 bằng hàm \textbf{Softmax} trên tỷ lệ bỏ lọt (\emph{Bypass Rate}) $\beta_m^{(r)} = \text{FNR}_m^{(r)}$ đo được ở vòng $r$, kẹp sàn tối thiểu \texttt{min\_mode\_ratio} $= 0{,}15$ và phân bổ số nguyên theo phương pháp phần dư lớn nhất (\emph{Largest Remainder / Hare--Niemeyer}):
+\begin{align}
+  \tilde{w}_m^{(r+1)} &= \frac{\exp\!\bigl(\beta_m^{(r)} - \max_k \beta_k^{(r)}\bigr)}{\sum_{k \in \mathcal{M}} \exp\!\bigl(\beta_k^{(r)} - \max_j \beta_j^{(r)}\bigr)}, \nonumber \\
+  w_m^{(r+1)} &= \operatorname{clip\_and\_renorm}\!\bigl(\tilde{w}_m^{(r+1)},\, 0{,}15\bigr).
+  \label{eq:budget_update}
+\end{align}
+Ở Tầng 2 (chọn vùng mặt nạ inpainting \texttt{periocular}/\texttt{lips}/\texttt{full}), bộ điều phối áp dụng sàn khám phá \texttt{exploration\_floor} $= 0{,}20$ để tránh sụp đổ đa dạng vùng mặt. Song song, \texttt{PromptGrammarEngine} điều chỉnh phân phối xác suất chọn các giá trị từ khóa \emph{trên từng khe} trong 7 khe tổ hợp (\texttt{SLOT\_TAXONOMY}) theo nhiệt độ softmax $\tau_{\text{prompt}} = 0{,}70$ và sàn khám phá $0{,}15$:
+\begin{equation}
+  P(v_j \mid r+1) = 0{,}15 \cdot \frac{1}{|\mathcal{V}_s|} + 0{,}85 \cdot \frac{\exp\!\bigl(s_j^{(r)} / \tau_{\text{prompt}}\bigr)}{\sum_{k=1}^{|\mathcal{V}_s|} \exp\!\bigl(s_k^{(r)} / \tau_{\text{prompt}}\bigr)},
+  \label{eq:prompt_softmax}
+\end{equation}
+trong đó $s_j^{(r)}$ là tỷ lệ lỗi của giá trị $v_j$ thuộc khe $s$. Nhờ cơ chế này, từ dữ liệu lỗi Vòng 1, bộ điều phối tính ra đúng quota Vòng 2 là \textbf{928 \texttt{sd\_inpaint} / 533 \texttt{sd\_img2img} / 439 \texttt{sd\_text2img}} và dồn ưu tiên cho vùng \texttt{periocular}.
+
+\begin{algorithm}[htbp]
+  \caption{Cập nhật ngân sách chế độ và trọng số ngữ pháp prompt theo vòng lặp}
+  \label{alg:budget_prompt}
+  \begin{algorithmic}[1]
+    \Require Lịch sử lọt lưới $\{\beta_m^{(r)}\}_{m\in\mathcal{M}}$, tỷ lệ lỗi từng khe $\{s_j^{(r)}\}$, ngân sách vòng $B_{r+1}$
+    \Ensure Phân bổ số lượng $\{B_m^{(r+1)}\}$ và xác suất chọn từ khóa $\{P(v_j \mid r+1)\}$
+    \State Tính tỷ trọng Softmax $\tilde{w}_m^{(r+1)}$ và kẹp cận dưới $0{,}15$ theo~\eqref{eq:budget_update}
+    \State Phân bổ nguyên $B_m^{(r+1)}$ từ $w_m^{(r+1)} \cdot B_{r+1}$ theo phương pháp phần dư lớn nhất (Hare--Niemeyer)
+    \State Phân bổ mục tiêu vùng mặt nạ inpainting với sàn khám phá $\beta_{\text{exp}} = 0{,}20$
+    \State Cập nhật phân phối từng khe ngữ pháp $P(v_j \mid r+1)$ với $\tau_{\text{prompt}} = 0{,}70$ và sàn $0{,}15$ theo~\eqref{eq:prompt_softmax}
+    \State \Return $\{B_m^{(r+1)}\},\; \{P(v_j \mid r+1)\}$
+  \end{algorithmic}
+\end{algorithm}
+
+\FloatBarrier
+\subsection{Đột phá thực nghiệm qua hai vòng đóng vòng (\texorpdfstring{$M_0 \to M_1 \to M_2 \to M_2^*$}{M0 -> M1 -> M2 -> M2*})}
+
+Hiệu quả của kiến trúc học chủ động đóng vòng được thể hiện trực tiếp trên \textbf{Challenge Vault (184 ảnh)} và \textbf{Master Frozen Test (1.177 ảnh)} (Hình~\ref{fig:al_breakthrough} và Hình~\ref{fig:closed_loop_attribution}):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Mô hình cơ sở $M_0$}: Chỉ huấn luyện lớp Linear Probe (1.153 tham số) trên tập $D_0$, $M_0$ gần như mù hoàn toàn trước ảnh làm mịn biên mềm trên Challenge Vault: \textbf{Fake Recall chỉ đạt 8,70\%} (bỏ lọt tới \textbf{91,30\%} ca giả tinh vi).
+  \item \textbf{Mô hình Vòng 1 ($M_1$)}: Mở khóa tinh chỉnh duy nhất khối cuối \texttt{Block 11} cùng đầu phân loại (1.777.153 tham số) trên tập $D_1$ (gồm $D_0$ cộng thêm 481 mẫu khó Vòng 1, \texttt{hard\_sample\_oversample\_factor=1} và trọng số mất mát $2{,}0$). Fake Recall trên Challenge Vault vọt từ \textbf{8,70\% lên 94,57\%} (+85,87 điểm phần trăm).
+  \item \textbf{Mô hình Vòng 2 khởi tạo lại ($M_2$) so với khởi tạo ấm ($M_2^*$)}: Huấn luyện lại từ đầu trên $D_2$ ($M_2$) đẩy Fake Recall Challenge Vault lên cực đại \textbf{98,91\%}, vẫn giữ báo động giả trên FFHQ ở mức 6,25\% (giảm so với 13,35\% ở $M_1$ nhưng cao hơn mức 1,86\% của $M_0$). Ngược lại, chiến lược \textbf{khởi tạo ấm có kiểm soát} ($M_2^*$, kế thừa trọng số từ $M_1$ với tốc độ học tinh chỉnh thấp hơn) đạt sự cân bằng vượt trội: giữ \textbf{90,22\% Fake Recall}, đạt \textbf{0,9902 ROC-AUC} và \textbf{96,51\% Precision} trên Challenge Vault, đồng thời hạ tỷ lệ báo động giả trên ảnh thật FF++ xuống còn \textbf{1,63\%} và FFHQ xuống \textbf{4,19\%}.
+\end{itemize}
+
+Bảng~\ref{tab:closed_loop_attribution} tổng hợp chuỗi tiến hóa hiệu năng qua bốn trạng thái mô hình trên Challenge Vault (184 ảnh), Master Frozen Test (1.177 ảnh) và đối chứng báo động giả trên FF++ C23 ($n=1.655$ ảnh thật thuộc Universal Benchmark).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng quy kết đóng góp qua hai vòng học chủ động đóng vòng ($M_0 \to M_1 \to M_2 \to M_2^*$)}
+  \label{tab:closed_loop_attribution}
+  \renewcommand{\arraystretch}{1.16}
+  \scriptsize\setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{@{}L{2.5cm} Y c c c c c@{}}
+    \toprule
+    \textbf{Thế hệ mô hình} & \textbf{Cơ chế cập nhật} & \textbf{Challenge Recall} & \textbf{Challenge AUC} & \textbf{Master Recall} & \textbf{Master AUC} & \textbf{FF++ FPR} \\
+    \midrule
+    $M_0$ (Baseline) & Linear Probe ($D_0$, 1.153 tham số) & 8,70\% & 0,8757 & 51,19\% & 0,9034 & \textbf{0,42\%} \\
+    $M_1$ (AL Vòng 1) & Block 11 + $H_1^{\text{train}}$ (481 mẫu) & 94,57\% & 0,9823 & \textbf{75,17\%} & 0,9077 & 8,46\% \\
+    $M_2$ (Cold-Start) & Khởi tạo lại trên $D_2$ ($H_1+H_2$) & \textbf{98,91\%} & \textbf{0,9979} & 70,58\% & \textbf{0,9279} & 3,38\% \\
+    $M_2^*$ (Warm-Start) & Khởi tạo ấm từ $M_1$ trên $D_2$ & 90,22\% & 0,9902 & 56,29\% & 0,9153 & 1,63\% \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig19_active_learning_breakthrough.pdf}
+  \caption{Đột phá hiệu năng qua hai vòng học chủ động đóng vòng ($M_0 \to M_1 \to M_2 \to M_2^*$): Fake Recall trên Challenge Vault tăng từ 8,70\% lên 90,22\%--98,91\% trong khi vẫn kiểm soát chặt chẽ sai số trên ảnh thật}
+  \label{fig:al_breakthrough}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig20_closed_loop_attribution.pdf}
+  \caption{Phân tích đóng góp từng thành phần trong vòng lặp đóng vòng: suy giảm tỷ lệ lọt lưới theo chế độ, phân bổ quota Vòng 2 và phân rã điểm yếu theo vùng mặt và từ khóa prompt}
+  \label{fig:closed_loop_attribution}
+\end{figure}
+
+\FloatBarrier

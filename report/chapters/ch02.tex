@@ -1,0 +1,93 @@
+\chaptersec{Cơ sở lý thuyết và hạn chế của \texorpdfstring{$M_0$}{M0}}{CƠ SỞ LÝ THUYẾT, TỔNG QUAN NGHIÊN CỨU VÀ HẠN CHẾ CỦA \texorpdfstring{$M_0$}{M0}}
+\label{sec:ch2}
+
+\subsection{Tiến hóa phương pháp luận phát hiện Deepfake và định vị Đề tài 11}
+
+Theo khảo cứu chuyên đề tại \path{docs/coursework/LITERATURE_REVIEW.md}, bài toán phát hiện giả mạo khuôn mặt đã chuyển dịch qua bốn làn sóng công nghệ tương ứng với sự tiến hóa của các bộ sinh ảnh:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Thế hệ 1 --- Bộ dò dựa trên dấu vết cắt ghép và nén CNN (2018--2021)}: Các nghiên cứu nền tảng như FaceForensics++~\cite{rossler2019ffpp} sử dụng mạng tích chập XceptionNet khai thác sai khác nén H.264 cục bộ và đường biên dán đè (\emph{blending boundary}) của các công cụ FaceSwap hoặc Deepfakes. Nhược điểm cố hữu của CNN thuần là trường tiếp nhận hẹp khiến mô hình phụ thuộc vào dấu vết tần số cao cục bộ của một bộ sinh cụ thể và sụp đổ khi gặp ảnh sinh bằng mô hình mới hoặc qua bước làm mịn biên.
+  \item \textbf{Thế hệ 2 --- Phát hiện dấu vết phổ GAN và đảo ngược khuếch tán (2020--2023)}: Sự ra đời của StyleGAN2/3~\cite{karras2020stylegan2,karras2021stylegan3} và DDPM/DDIM~\cite{ho2020ddpm,song2021ddim} thúc đẩy các phương pháp phân tích phổ Fourier hoặc lỗi tái tạo khuếch tán như DIRE~\cite{wang2023dire}. Dù nhạy với ảnh Diffusion, DIRE đòi hỏi chạy nhiều bước đảo ngược UNet cho mỗi ảnh cần kiểm tra, làm chi phí suy luận tăng cao và khó đáp ứng yêu cầu tương tác thời gian thực.
+  \item \textbf{Thế hệ 3 --- Đặc trưng nền tảng đóng băng (2023--2024)}: Ojha và cộng sự (UniversalFakeDetect)~\cite{ojha2023ufd} chứng minh việc trích xuất đặc trưng từ xương sống Vision Transformer tiền huấn luyện quy mô lớn (CLIP ViT-L/14~\cite{radford2021clip}) giúp giữ ranh giới tổng quát hóa tốt hơn hẳn các mạng huấn luyện từ đầu. Tuy nhiên, như thực nghiệm $M_0$ của đề tài chỉ ra, một bộ phân loại tuyến tính đơn thuần trên đặc trưng đóng băng không đủ khả năng phân tách các ca Inpainting hòa trộn biên mềm tinh vi.
+  \item \textbf{Thế hệ 4 --- Kết hợp xương sống tự giám sát DINOv2 và Học chủ động đóng vòng (Đề tài 11)}: Đồ án lựa chọn \textbf{DINOv2 ViT-S/14}~\cite{oquab2024dinov2} --- kiến trúc tự giám sát vượt trội về biểu diễn hình học và kết cấu mịn so với CLIP thiên về ngữ nghĩa văn bản --- đồng thời áp dụng cơ chế \textbf{mở khóa tối giản tầng cuối cùng (\texttt{Block 11})} kết hợp \textbf{học chủ động đóng vòng} (\emph{Active Learning}~\cite{settles2009al}) trên dữ liệu đa động cơ.
+\end{enumerate}
+
+Bảng~\ref{tab:related_work_matrix} hệ thống hóa vị thế kỹ thuật của Đề tài 11 so với các hướng nghiên cứu tiêu biểu.
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh định vị phương pháp của Đề tài 11 với các công trình phát hiện Deepfake tiêu biểu}
+  \label{tab:related_work_matrix}
+  \renewcommand{\arraystretch}{1.20}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.7cm} L{2.5cm} L{2.4cm} Y@{}}
+    \toprule
+    \textbf{Công trình / Hướng} & \textbf{Xương sống / Cơ chế} & \textbf{Chiến lược dữ liệu} & \textbf{Ưu thế \& Giới hạn đối chiếu} \\
+    \midrule
+    FaceForensics++~\cite{rossler2019ffpp} & XceptionNet (CNN) & Video cắt ghép cố định & Mạnh trên nén H.264 cục bộ nhưng dễ quá khớp và yếu trước biên mềm Diffusion. \\
+    StyleGAN Detectors~\cite{karras2020stylegan2,karras2021stylegan3} & Phân tích phổ FFT / CNN & Ảnh tổng hợp toàn mặt & Bắt tốt nhiễu lưới GAN nhưng mất tác dụng với phổ khử nhiễu khuếch tán. \\
+    DIRE~\cite{wang2023dire} & DDIM Inversion + ResNet & Ảnh Diffusion tĩnh & Nhạy với ảnh Diffusion nhưng độ trễ suy luận cao do phải đảo ngược UNet. \\
+    UniversalFakeDetect~\cite{ojha2023ufd} & CLIP ViT-L/14 đóng băng & ProGAN $\to$ đa họ & Khái quát hóa tốt nhưng Linear Probe bỏ sót inpainting biên mềm ($8{,}70\%$ ở $M_0$). \\
+    \textbf{Đề tài 11 (Nhóm 4)} & \textbf{DINOv2 ViT-S/14 (Block 11 + Head, 8,06\%)} & \textbf{Dual-Engine + Active Hard Mining} & \textbf{Suy luận 70 ms/ảnh; khóa mẫu khó Inpaint ($92{,}39\%$) và Unseen RV5.1 ($93{,}51\%$).} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Giải phẫu toán học cơ chế Soft-Mask Feathering và suy hao phổ tần}
+
+Để lý giải bản chất vật lý khiến các bộ dò truyền thống thất bại trước Deepfake khuếch tán cục bộ, ta phân tích phép hòa trộn \emph{Soft-Mask Feathering} được kiểm toán trong \path{src/models/diffusion/stable_diffusion_engine.py} (cơ chế đa thức Hermite ở giai đoạn tiền kiểm và phát sinh dữ liệu chuẩn hóa, còn phiên bản Diffusers hiện hành trong mã nguồn sử dụng hòa trộn tuyến tính theo mặt nạ làm mờ Gaussian và giữ đa thức bậc ba ở nhánh dự phòng). Từ mặt nạ elip giải phẫu nhị phân $M_{\text{ellipse}} \in \{0, 255\}^{H\times W}$, hệ thống tạo mặt nạ làm mịn Gaussian với bán kính mờ $r \in [18, 20]$ (tương ứng kích thước nhân $k_{\text{size}} = 2r + 1 \in \{37, 41\}$ và độ lệch chuẩn $\sigma_X = r/2 \in [9{,}0;\, 10{,}0]$\,px), sau đó ánh xạ qua đa thức Hermite bậc ba (\emph{Smoothstep}) $S(m) = 3m^2 - 2m^3$ nhằm triệt tiêu đạo hàm tại hai điểm mút $S'(0) = S'(1) = 0$:
+\begin{equation}
+  m_{\text{soft}}(u, v) = S\!\left(\operatorname{clip}\!\left(\frac{(G_{\sigma_X} * M_{\text{ellipse}})(u,v)}{255},\; 0,\; 1\right)\right), \qquad S(m) = 3m^2 - 2m^3,
+  \label{eq:softmask_poly}
+\end{equation}
+\begin{equation}
+  I_{\text{out}}(u, v) = m_{\text{soft}}(u, v)\, I_{\text{fake}}(u, v) + \bigl(1 - m_{\text{soft}}(u, v)\bigr)\, I_{\text{real}}(u, v).
+  \label{eq:softmask_blend}
+\end{equation}
+
+\subsubsection{Độ rộng vùng chuyển tiếp thực tế (29--36\,px) và triệt tiêu xung Gradient}
+Theo kết quả kiểm toán tại \path{docs/reports/AUDIT_PREFLIGHT_INPAINT_QUALITY.md}, dọc theo pháp tuyến $r_{\perp}$ đi qua biên mặt nạ $r_0$, tích chập Gaussian tạo ra biên dạng hàm lỗi (\emph{error function}):
+\begin{equation}
+  m_{\text{blur}}(r_{\perp}) = \frac{1}{2}\left[1 + \operatorname{erf}\!\left(\frac{r_{\perp} - r_0}{\sqrt{2}\,\sigma_X}\right)\right].
+  \label{eq:erf_profile}
+\end{equation}
+Khoảng chuyển tiếp mà trong đó $m_{\text{soft}} \in [0{,}01;\, 0{,}99]$ có bề rộng lý thuyết $W_{\text{trans}} = 2\sqrt{2}\operatorname{erfinv}(0{,}8822)\,\sigma_X \approx 3{,}13\,\sigma_X \in [28{,}2;\, 31{,}3]\text{ px}$ (trong khi dải $[0{,}005;\, 0{,}995]$ của nhân Gaussian chưa qua Smoothstep rộng $5{,}15\,\sigma_X$ và bề rộng chuyển tiếp hiệu dụng đo thực nghiệm dọc elip đạt $29$--$36\text{ px}$, trái với bình luận kỳ vọng $2\text{ px}$ trong mã nguồn sơ khai). Xét đạo hàm không gian bậc nhất dọc trục ngang $x$ của ảnh kết quả:
+\begin{equation}
+  \frac{\partial I_{\text{out}}}{\partial x} = m_{\text{soft}} \frac{\partial I_{\text{fake}}}{\partial x} + (1 - m_{\text{soft}})\frac{\partial I_{\text{real}}}{\partial x} + (I_{\text{fake}} - I_{\text{real}})\,\frac{\partial m_{\text{soft}}}{\partial x}.
+  \label{eq:softmask_grad}
+\end{equation}
+Ở phép cắt ghép cứng ($m \in \{0,1\}$), số hạng thứ ba tạo ra xung biên biên độ lớn tỷ lệ với hàm Dirac $\delta(x - x_0)$. Ngược lại, với mặt nạ mềm, $\max |\partial_x m_{\text{soft}}| \approx \frac{3}{2\sqrt{2\pi}\sigma_X} \approx 0{,}06\text{ px}^{-1}$, làm phẳng hoàn toàn bước nhảy cường độ tại viền ghép (Hình~\ref{fig:soft_mask_feathering}).
+
+\subsubsection{Chứng minh suy hao mật độ phổ công suất (PSD) trên vành giao thoa}
+Gọi thành phần vi kết cấu tần số cao (lỗ chân lông, nhiễu cảm biến tự nhiên) của ảnh thật và ảnh sinh là hai quá trình ngẫu nhiên dừng $X_{\text{real}}$ và $X_{\text{fake}}$ có trung bình bằng $0$ và phương sai $\sigma_{\text{pore}}^2$. Do ảnh sinh khuếch tán xuất phát từ hạt giống nhiễu độc lập nên pha không gian giữa hai trường không tương quan ($\mathbb{E}[X_{\text{real}} X_{\text{fake}}] \approx 0$, phổ chéo $S_{\text{real,fake}}(\omega) \approx 0$). Mật độ phổ công suất của vùng hòa trộn với trọng số $\alpha = m_{\text{soft}}$ là:
+\begin{equation}
+  P_{\text{out}}(\omega) = \bigl[\alpha^2 + (1 - \alpha)^2\bigr]\, P_{\text{skin}}(\omega).
+  \label{eq:psd_attenuation}
+\end{equation}
+Tại điểm giữa dải chuyển tiếp ($\alpha = 0{,}50$), năng lượng tần số cao bị giao thoa triệt tiêu chỉ còn $P_{\text{out}}(\omega) = (0{,}25 + 0{,}25)P_{\text{skin}}(\omega) = 0{,}50\,P_{\text{skin}}(\omega)$ (tức suy hao $-3{,}01\text{ dB}$). Tính tích phân trên toàn vành chuyển tiếp 29--36\,px, mức suy hao công suất phổ tần số cao đo được đạt \textbf{36,8\%--43,9\%}. Hiệu ứng này đồng thời tạo ra nguy cơ bóng ma biên nhẹ nếu cơ quan sinh mới dịch chuyển $2$--$3$\,px so với ảnh gốc, nhưng lại triệt tiêu hoàn toàn tín hiệu biên sắc cạnh mà các mạng CNN cổ điển dựa vào.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig02_soft_mask_feathering.jpg}
+  \caption{Cơ chế làm mịn biên Gaussian ($\sigma = 9{,}0$\,px) kết hợp Smoothstep triệt tiêu xung gradient dọc viền mặt nạ}
+  \label{fig:soft_mask_feathering}
+\end{figure}
+
+\subsection{Sự cố sụp đổ của mô hình cơ sở \texorpdfstring{$M_0$}{M0} trên Challenge Vault và Legacy 6K}
+
+Để kiểm chứng giới hạn của việc chỉ đóng băng toàn bộ xương sống DINOv2 ViT-S/14 và huấn luyện đầu phân loại tuyến tính (\emph{Linear Probe}: \texttt{LayerNorm(384)} + \texttt{Linear(384, 1)} gồm 1.153 tham số) trên tập khởi đầu $D_0$ (4.224 ảnh), nhóm đánh giá $M_0$ qua năm kịch bản kiểm thử độc lập (Hình~\ref{fig:m0_collapse}):
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Sụp đổ nội miền trên Challenge Vault (184 ảnh = 92 giả khó + 92 thật)}: Fake Recall của $M_0$ rơi xuống chỉ còn \textbf{8,70\%} (bỏ lọt \textbf{91,30\%}, tương ứng chỉ nhận diện đúng 8/92 mẫu giả), Accuracy đạt \textbf{54,35\%} --- hầu như không khác biệt so với tung đồng xu ngẫu nhiên --- và F1-Score sụp xuống \textbf{0,1600} dù Precision đạt $100{,}0\%$ (mô hình chọn thái độ cực kỳ bảo thủ, hầu như gắn nhãn Real cho mọi ca biên mờ).
+  \item \textbf{Suy giảm trên miền chuẩn Master Frozen Test (SD 1.5, 1.177 ảnh)}: $M_0$ chỉ đạt \textbf{51,19\%} Fake Recall (bỏ lọt \textbf{48,81\%}) với BCE Loss rất cao (\textbf{1,810}), chứng tỏ không gian đặc trưng đóng băng chưa được căn chỉnh để nhận diện vi vết khuếch tán tinh tế.
+  \item \textbf{Điểm mù ngoại miền trên RealisticVision v5.1 (Legacy 6K \& Unseen 1.190)}: Ở chuẩn thiết kế $512 \to 504$\,px LANCZOS, $M_0$ đạt \textbf{72,58\%} trên toàn kho 6.000 ảnh RV5.1 (bỏ lọt \textbf{27,42\%}: 1.645 ảnh) và tụt xuống \textbf{60,57\%} (bỏ lọt \textbf{39,43\%}) trên tập Unseen RV5.1 độc lập danh tính. Khi thử nghiệm ép nén ảnh về $224\times224$\,px, tỷ lệ bỏ lọt trên kho 6.000 ảnh vọt lên \textbf{68,58\%} (Recall chỉ còn \textbf{31,42\%}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig03_m0_baseline_collapse.pdf}
+  \caption{Tỷ lệ phát hiện ảnh giả (Fake Recall) và tỷ lệ bỏ lọt (Bypass Rate) của $M_0$ trên 5 kịch bản kiểm thử}
+  \label{fig:m0_collapse}
+\end{figure}
+
+Toàn bộ các cột đối chứng trên Hình~\ref{fig:m0_collapse} được tổng hợp trực tiếp từ \path{benchmark_5models_quad_vault_summary.json}, \path{legacy_6k_benchmark_results.json} ($512\to504$\,px) và \path{legacy_6k_benchmark_results_224px.json}. Kết quả này chứng minh rằng đầu phân loại tuyến tính trên đặc trưng đóng băng không thể tự giải quyết bài toán Deepfake khuếch tán làm mịn biên, đặt ra yêu cầu tất yếu phải mở khóa tinh chỉnh tầng Transformer cuối kết hợp khai thác mẫu khó đóng vòng.
+
+\FloatBarrier

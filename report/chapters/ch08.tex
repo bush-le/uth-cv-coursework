@@ -1,0 +1,113 @@
+\chaptersec{Cách ly rò rỉ danh tính và Tập sạch D3\_clean}{CÁCH LY RÒ RỈ DANH TÍNH, HỒ SƠ NGOẠI MIỀN RV5.1 VÀ ĐỘNG CƠ ĐÀO TẠO D3\_CLEAN}
+\label{sec:ch8}
+
+\subsection{Kiểm toán rò rỉ danh tính và chứng minh toán học Zero Identity Leakage}
+
+Trong bài toán nhận diện khuôn mặt tổng hợp, một sai sót phổ biến làm thổi phồng giả tạo độ chính xác là hiện tượng \emph{rò rỉ danh tính chéo} (\emph{identity leakage}): ảnh thật gốc của cùng một người xuất hiện ở tập kiểm thử trong khi phiên bản giả lập (qua Img2Img hoặc Inpainting) lại lọt vào tập huấn luyện. Để bảo chứng tính khách quan khoa học tuyệt đối, nhóm thực hiện kiểm toán pháp y toàn bộ phân vùng gốc \path{data/partitions/} (\path{AUDIT_PREFLIGHT_SUBAGENT6_LEAKAGE.md}).
+
+Xét không gian dữ liệu ảnh thật gốc $\mathcal{D}_{\text{real}}$ gồm $N = 4.000$ bản ghi, trong đó ánh xạ trích xuất khóa nhóm danh tính $g: \mathcal{D}_{\text{real}} \to \mathcal{K}$ trong \path{src/data/splits.py} ưu tiên \texttt{demographics["identity\_id"]} trước (đặc biệt quan trọng cho CelebA-HQ vì chứa \textbf{443 danh tính có nhiều ảnh khác góc chụp/biểu cảm}), tiếp đến \texttt{source\_real\_id}, và cuối cùng mới tới \texttt{image\_id}. Quan hệ tương đương $m_a \sim m_b \iff g(m_a) = g(m_b)$ phân hoạch $\mathcal{D}_{\text{real}}$ thành $|\mathcal{K}| = 3.169$ lớp tương đương rời nhau đôi một:
+\begin{equation}
+  \mathcal{D}_{\text{real}} = \bigsqcup_{k \in \mathcal{K}} \mathcal{G}_k, \qquad \mathcal{G}_{k_1} \cap \mathcal{G}_{k_2} = \emptyset \quad \forall k_1 \neq k_2.
+  \label{eq:equivalence_classes}
+\end{equation}
+Khi hàm \texttt{assign\_identity\_splits} phân hoạch $\mathcal{K} = \mathcal{K}_{\text{train}} \sqcup \mathcal{K}_{\text{val}} \sqcup \mathcal{K}_{\text{test}}$ sao cho $\mathcal{K}_i \cap \mathcal{K}_j = \emptyset$ ($i \neq j$), phép chiếu nghịch $S_i = \bigcup_{k \in \mathcal{K}_i} \mathcal{G}_k$ đảm bảo định lý \textbf{Zero Identity Leakage} (Công thức~\eqref{eq:zero_leak_invariant}): $S_i \cap S_j = \emptyset$. Kiểm tra đối chiếu chéo toàn bộ 4.000 bản ghi thực tế cho thấy:
+\begin{itemize}[leftmargin=1.4em]
+  \item \path{train_reals.jsonl}: \textbf{2.813 ảnh} thuộc \textbf{2.218 danh tính} duy nhất;
+  \item \path{val_reals.jsonl}: \textbf{598 ảnh} thuộc \textbf{475 danh tính} duy nhất;
+  \item \path{test_reals.jsonl}: \textbf{589 ảnh} thuộc \textbf{476 danh tính} duy nhất;
+  \item Giao thoa giữa ba tập: \textbf{0 danh tính, 0 ảnh}.
+\end{itemize}
+
+Bảng~\ref{tab:partition_overlap_matrix} tổng hợp ma trận kiểm toán đối chiếu phân vùng ảnh thật, khẳng định 443 danh tính đa ảnh của CelebA-HQ đã được gom nhóm trọn vẹn vào cùng một phân vùng mà không bị xé lẻ.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ma trận kiểm toán tính độc lập danh tính trên 4.000 ảnh thật gốc (\texttt{data/partitions/})}
+  \label{tab:partition_overlap_matrix}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm} r r r r Y@{}}
+    \toprule
+    \textbf{Tệp phân vùng} & \textbf{Số ảnh} & \textbf{Tỷ lệ ảnh} & \textbf{Danh tính duy nhất} & \textbf{Giao thoa chéo} & \textbf{Trạng thái kiểm toán} \\
+    \midrule
+    \path{train_reals.jsonl} & 2.813 & 70,33\% & 2.218 & 0 vs Val / Test & Đạt 100\% (chứa nhóm đa ảnh train) \\
+    \path{val_reals.jsonl} & 598 & 14,95\% & 475 & 0 vs Train / Test & Đạt 100\% (chỉ dùng chọn checkpoint \& $T^*$) \\
+    \path{test_reals.jsonl} & 589 & 14,73\% & 476 & 0 vs Train / Val & Đạt 100\% (niêm phong Master \& Unseen) \\
+    \midrule
+    \textbf{Tổng hợp} & \textbf{4.000} & \textbf{100,00\%} & \textbf{3.169} & \textbf{0 danh tính} & \textbf{443 danh tính đa ảnh CelebA-HQ toàn vẹn} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Tuy nhiên, quá trình kiểm toán mã nguồn vận hành đã phát hiện và khắc phục kịp thời hai lỗ hổng nghiêm trọng trong phiên bản tiền kiểm:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Lỗ hổng fallback về manifest thô trong vòng lặp học chủ động}: Hai dòng mã trong \path{run_closed_loop_active_learning.py} có nhánh dự phòng \path{train_reals_path} nếu thiếu sẽ trỏ về \path{data/raw/manifest.jsonl}. Trong một lần chạy tiền kiểm khi tệp phân vùng bị thiếu, bộ sinh đã lấy mẫu tuần tự từ \path{data/raw/manifest.jsonl}, khiến trong 60 ứng viên mỗi vòng có 11 mẫu từ \path{val_reals} và 7 mẫu từ \path{test_reals} --- đặc biệt mẫu \path{fake_ffhq_00059_q0_18} ($p = 0{,}3057$) trùng danh tính \texttt{ffhq\_00059} của tập test đã lọt vào \path{D2_hard_boosted/train.jsonl}. Trong toàn bộ chu trình sản xuất, \texttt{train\_reals.jsonl} và \texttt{test\_reals.jsonl} luôn hiện diện nên cổng \texttt{verify\_partition\_disjointness} được kích hoạt bắt buộc trước khi sinh dữ liệu (nhánh dự phòng cũ chỉ còn giữ để tương thích kiểm thử đơn vị).
+  \item \textbf{Sự cố ghi đè Master Frozen Test Vault khi chạy dry-run}: Lệnh mở tệp \texttt{open(path, "w")} không có khóa chống ghi đè đã từng làm hỏng kho thử nghiệm bằng 10 bản ghi giả lập dry-run (\texttt{file\_path: null}). Nhóm đã áp dụng cơ chế niêm phong chỉ-ghi-một-lần (\emph{write-once sealing}) và rà soát toàn vẹn đường dẫn tệp vật lý thực trước mọi phép đánh giá.
+\end{enumerate}
+
+\FloatBarrier
+\subsection{Lập hồ sơ điểm mù ngoại miền của \texorpdfstring{$M_2^*$}{M2*} trên 6.000 ảnh RealisticVision v5.1}
+
+Để kiểm tra khả năng khái quát hóa sang một động cơ sinh ảnh siêu thực khác hoàn toàn về kết cấu da và phân bố tần số cao, nhóm đưa mô hình $M_2^*$ (cùng đối chứng các thế hệ khác) đi \textbf{lập hồ sơ điểm mù ngoại miền} (\emph{out-of-domain profiling}) trên toàn bộ \textbf{6.000 ảnh giả RV5.1} tại đúng chuẩn độ phân giải $512 \to 504$\,px (Hình~\ref{fig:m2star_rv51_profiling} và Bảng~\ref{tab:legacy6k_profiling}). Kết quả quan sát thuần túy (không đưa nhãn kiểm thử vào huấn luyện) ghi nhận \textbf{2.119 ca lọt lưới} trên tổng số 6.000 ảnh RV5.1 ở $M_2^*$ --- tức tỷ lệ phát hiện tổng thể của $M_2^*$ trên RV5.1 chỉ đạt \textbf{64,68\%} (bỏ lọt \textbf{35,32\%}), trong đó riêng chế độ \texttt{sd\_inpaint} bị bỏ lọt tới \textbf{64,45\%} (vùng miệng bỏ lọt 66,60\% và vùng mắt bỏ lọt 62,30\%). Điều này lý giải trực tiếp tại sao $M_2^*$ cần được nâng cấp lên $M_3$ trên tập sạch đa động cơ \texttt{D3\_clean}.
+
+\begin{table}[htbp]
+  \centering
+  \caption[Hồ sơ phân rã Fake Recall theo chế độ trên 6.000 ảnh RV5.1 (504\,px)]{Hồ sơ phân rã Fake Recall theo chế độ và vùng mặt nạ trên toàn bộ 6.000 ảnh RealisticVision v5.1 (\texttt{legacy\_6k\_benchmark\_results.json}, chuẩn $512\to 504$\,px)}
+  \label{tab:legacy6k_profiling}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} L{2.7cm} r r r r r r r @{}}
+    \toprule
+    \textbf{Mô hình} & \textbf{Tổng (6K)} & \textbf{Bypass} & \textbf{Img2Img} & \textbf{Inpaint} & \textbf{Text2Img} & \textbf{Mắt (1K)} & \textbf{Miệng (1K)} \\
+    \midrule
+    $M_0$ (Baseline) & 72,58\% & 27,42\% & 71,50\% & 47,15\% & 99,10\% & 45,60\% & 48,70\% \\
+    $M_1$ (Active R1) & 85,28\% & 14,72\% & 89,50\% & 68,15\% & 98,20\% & 66,50\% & 69,80\% \\
+    $M_2$ (Cold-Start) & 79,27\% & 20,73\% & 81,15\% & 56,65\% & \textbf{100,00\%} & 56,60\% & 56,70\% \\
+    $M_2^*$ (Warm-Start) & 64,68\% & 35,32\% & 60,95\% & 35,55\% & 97,55\% & 37,70\% & 33,40\% \\
+    \textbf{$M_3$ (Champion)} & \textbf{95,00\%} & \textbf{5,00\%} & \textbf{96,85\%} & \textbf{88,20\%} & 99,95\% & \textbf{88,20\%} & \textbf{88,20\%} \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig22_m2star_rv51_profiling.pdf}
+  \caption[Hồ sơ phân bố xác suất dự đoán của $M_2^*$ trên 6.000 ảnh RV5.1 (504\,px)]{Hồ sơ phân bố xác suất dự đoán của mô hình $M_2^*$ trên 6.000 ảnh ngoại miền RealisticVision v5.1 tại chuẩn $512 \to 504$\,px: 2.119 ca lọt lưới dưới ngưỡng $0{,}50$ cho thấy khoảng trống khái quát hóa sang động cơ siêu thực}
+  \label{fig:m2star_rv51_profiling}
+\end{figure}
+
+\FloatBarrier
+\subsection{Kiến trúc phân vùng sạch \texttt{D3\_clean} và tập kiểm thử \texttt{Unseen RV5.1}}
+
+Để huấn luyện mô hình Champion $M_3$ thích nghi đa động cơ mà vẫn đảm bảo nguyên tắc \textbf{Zero Identity Leakage} tuyệt đối, nhóm thực hiện quy trình cách ly danh tính ba chiều trên \textbf{5.502 ảnh RV5.1 đã qua lọc \texttt{ImageCurationGate}} (từ kho 6.000 ảnh thô, Hình~\ref{fig:d3_clean_partition}):
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Cách ly tập kiểm thử độc lập \path{unseen_rv51_test.jsonl} (1.190 ảnh)}: Toàn bộ \textbf{601 ảnh RV5.1} có nguồn gốc hoặc trùng \texttt{source\_real\_id} với tập \path{test_reals.jsonl} được tách riêng và ghép với \textbf{589 ảnh thật} của \path{test_reals.jsonl}. $M_3$ hoàn toàn không được tiếp xúc với bất kỳ ảnh thật hay ảnh giả nào thuộc 476 danh tính này.
+  \item \textbf{Cách ly tập kiểm định \path{D3_clean/val.jsonl} (1.176 ảnh)}: Toàn bộ \textbf{578 ảnh RV5.1} trùng danh tính với \path{val_reals.jsonl} được tách riêng và ghép với \textbf{598 ảnh thật} của \path{val_reals.jsonl}, phục vụ dừng sớm (\emph{early stopping}), chọn checkpoint tối ưu và khớp nhiệt độ hiệu chuẩn.
+  \item \textbf{Xây dựng tập huấn luyện cân bằng 1:1 \path{D3_clean/train.jsonl} (5.626 ảnh)}: Toàn bộ 2.813 ảnh thật từ \path{train_reals.jsonl} được ghép cân bằng tuyệt đối 1:1 với 2.813 ảnh giả sạch chọn lọc từ cả hai động cơ (bao gồm kho SD 1.5 nền tảng, mẫu khó Vòng 1--2 và các ca RV5.1 thuộc danh tính train). Tập \texttt{D3\_clean} hoàn toàn sạch bóng danh tính của tập val và tập test (tóm tắt cấu trúc tại Bảng~\ref{tab:d3_clean_splits}).
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cấu trúc các tập dữ liệu sạch thế hệ \texttt{D3\_clean} và tập kiểm thử độc lập \texttt{Unseen RV5.1}}
+  \label{tab:d3_clean_splits}
+  \renewcommand{\arraystretch}{1.16}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}L{4.0cm} r r r c Y@{}}
+    \toprule
+    \textbf{Tệp manifest} & \textbf{Ảnh thật} & \textbf{Ảnh giả} & \textbf{Tổng cộng} & \textbf{Tỷ lệ} & \textbf{Vai trò \& Khóa danh tính} \\
+    \midrule
+    \path{D3_clean/train.jsonl} & 2.813 & 2.813 & 5.626 & 1 : 1 & Huấn luyện $M_3$; chỉ dùng ID \texttt{train\_reals} \\
+    \path{D3_clean/val.jsonl} & 598 & 578 & 1.176 & 1,03 : 1 & Chọn checkpoint; chỉ dùng ID \texttt{val\_reals} \\
+    \path{unseen_rv51_test.jsonl} & 589 & 601 & 1.190 & 0,98 : 1 & Kiểm thử OOD; chỉ dùng ID \texttt{test\_reals} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{./media/fig21_d3_clean_partition.pdf}
+  \caption[Sơ đồ phân vùng cách ly danh tính tuyệt đối của tập D3\_clean]{Sơ đồ phân vùng cách ly danh tính tuyệt đối của thế hệ dữ liệu \texttt{D3\_clean}: tách riêng 601 ảnh giả RV5.1 sạch trùng danh tính test sang \texttt{unseen\_rv51\_test.jsonl} (1.190 ảnh) và 578 ảnh sạch sang \texttt{D3\_clean/val.jsonl} (1.176 ảnh), giữ 5.626 ảnh cân bằng 1:1 cho huấn luyện}
+  \label{fig:d3_clean_partition}
+\end{figure}
+
+\FloatBarrier
